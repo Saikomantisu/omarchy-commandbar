@@ -1,11 +1,12 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // A key drawn as a small keycap, for the footer hints and the Alt+N shortcuts.
 Rectangle {
   id: cap
   property string label: ""
-  property color foreground: Color.foreground
+  property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   property bool rounded: true
   implicitWidth: Math.max(implicitHeight, capText.implicitWidth + Style.space(10))
