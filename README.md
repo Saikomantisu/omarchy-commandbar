@@ -41,6 +41,7 @@ Then press **Super + Period** to open it. Everything it needs comes with Omarchy
 |---------|------------|
 | Calculator | `12*8 + 15%` |
 | Currency | `100 usd to eur` |
+| Stocks | `$goog`, `$aapl`, `$btc-usd` (price, market, % change vs prev close & 24h chart) |
 | Units | `5 km to mi` |
 | Time zones | `time in tokyo` |
 | Dates | `days until dec 25` |
@@ -82,7 +83,7 @@ To keep bookmarks out of normal search and show them only after `b `, set `"book
 
 ## Privacy
 
-- The only network request is for exchange rates, at most once a day. What you type isn't sent anywhere, except web keyword searches like `g` and prompts you give your agent with `ai`.
+- Network requests happen only when you trigger them: exchange rates at most once a day for currency queries, stock quotes from Yahoo Finance only when you type a `$SYMBOL` ticker, web keyword searches like `g`, and prompts you give your agent with `ai`.
 - File search and browsing run `fd` only while files are on screen. They read file names, not their contents. Searching by name covers your home folder and leaves out hidden files; browsing lists the folder you type.
 - A typed web address opens only when you press Enter, and only `http` and `https` addresses open.
 - Bookmarks come from your default browser's profile folder, and only `http` and `https` ones are listed. The list is kept in `~/.cache/omarchy-commandbar/bookmarks.json` and read again only when the browser's bookmark files change. Firefox-family bookmarks are read from a copy made in `~/.cache/omarchy-commandbar/` and removed straight after, even if reading it fails.

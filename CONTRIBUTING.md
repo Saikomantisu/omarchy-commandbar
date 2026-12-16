@@ -64,7 +64,7 @@ All of these come with Omarchy:
 - `uwsm-app` and `gtk-launch`: opening apps, the same way Omarchy's own launcher does
 - `hyprctl`: setting the hotkey, and listing and focusing windows
 - `notify-send`: warning when the hotkey is already taken
-- `python3`: reading and writing the cache files safely (`bin/commandbar-cache`), and reading browser bookmarks (`bin/commandbar-bookmarks`)
+- `python3`: reading and writing the cache files safely (`bin/commandbar-cache`), reading browser bookmarks (`bin/commandbar-bookmarks`), and fetching `$SYMBOL` stock quotes (`bin/commandbar-stock`)
 - `omarchy-cmd-default-browser`, or `xdg-settings` (from `xdg-utils`) when it's missing: finding the default browser for bookmarks
 - `omarchy-menu-emoji-insert` and Omarchy's `emojis.json`: emoji
 - `omarchy-default-agent`, `omarchy-cmd-missing`, `omarchy-agent-prompt` and `omarchy-agent --pick`: asking your agent (`bin/commandbar-agent`)

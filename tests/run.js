@@ -194,7 +194,7 @@ expect("g foo bar", "Search Google: foo bar")
 
 // help: topics, a topic's examples with live answers, search, and quiet previews
 { const top = q("?"), titles = top.map(r => r.title).join("|")
-  const ok = titles === "Open an app|Switch window|Files|Calculator|Units|Currency|Time zones|Dates|Emoji and symbols|Kill a process|Generate and encode|Web address|Open a bookmark|Ask your agent|Keywords"
+  const ok = titles === "Open an app|Switch window|Files|Calculator|Units|Currency|Stocks|Time zones|Dates|Emoji and symbols|Kill a process|Generate and encode|Web address|Open a bookmark|Ask your agent|Keywords"
     && top.every(r => r.help && !r.run && !r.copy && r.actionLabel === "Open") && top[3].complete === "?calc" && !top[0].section
   console.log((ok ? "ok  " : "FAIL") + "  \"?\" → " + titles); if (!ok) fails++ }
 { const u = q("?units"), sub = u.map(r => r.title + " " + r.subtitle)
@@ -206,11 +206,40 @@ expect("g foo bar", "Search Google: foo bar")
     && /^→ 🔥 fire/.test(e[1].subtitle) && /^→ .*EUR$/.test(c[0].subtitle)
     && kw[0].title === "g" && kw[0].subtitle === "Search Google. Opens google.com" && kw[4].subtitle === "Lock screen. Runs omarchy-system-lock"
   console.log((ok ? "ok  " : "FAIL") + "  notes for prefixes, live answers otherwise → " + [k[0].subtitle, e[1].subtitle, c[0].subtitle, kw[0].subtitle].join(" | ")); if (!ok) fails++ }
-{ const before = requested, asked = []
-  const svc = { rates, zones, now, emojis, processes, apps, windows: [], launches, requestProcesses: () => requested++, requestRates: () => asked.push(1) }
-  for (const x of ["?", "?kill", "?currency", "?units", "?time", "?money"]) Engine.run(x, config, svc)
-  const ok = requested === before && asked.length === 0
-  console.log((ok ? "ok  " : "FAIL") + "  browsing help never lists processes or fetches rates"); if (!ok) fails++ }
+{ const before = requested, asked = [], stockAsked = []
+  const svc = { rates, zones, now, emojis, processes, apps, windows: [], launches, requestProcesses: () => requested++, requestRates: () => asked.push(1), requestStock: s => stockAsked.push(s) }
+  for (const x of ["?", "?kill", "?currency", "?stocks", "?units", "?time", "?money"]) Engine.run(x, config, svc)
+  const ok = requested === before && asked.length === 0 && stockAsked.length === 0
+  console.log((ok ? "ok  " : "FAIL") + "  browsing help never lists processes, fetches rates, or fetches stocks"); if (!ok) fails++ }
+
+// stocks: $SYMBOL ticker quotes, exclusive matching, dotted tickers, and $50 currency coexistence
+{ const sampleGoog = {
+    ok: true, symbol: "GOOG", name: "Alphabet Inc.", market: "NASDAQ", marketState: "Market Open",
+    currency: "USD", currencySymbol: "$", price: 285.12, prevClose: 283.98, change: 1.14, changePct: 0.4,
+    high24h: 286.64, low24h: 283.09, spanLabel: "24h", startLabel: "Dec 07 12:25", endLabel: "12:21",
+    updatedAt: "12:21 EET", url: "https://finance.yahoo.com/quote/GOOG", points: [[1, 284], [2, 285.12]]
+  }
+  const sampleBrk = Object.assign({}, sampleGoog, { symbol: "BRK-B", name: "Berkshire Hathaway", market: "NYSE", url: "https://finance.yahoo.com/quote/BRK-B" })
+  const reqs = []
+  const runS = (query, extra) => Engine.run(query, config, Object.assign({ rates, zones, now, emojis, processes, apps, windows: [], launches, requestStock: (s, f) => reqs.push([s, f]) }, extra || {}))
+
+  const loadingRows = runS("$goog", { stockLoading: true })
+  const loadedRows = runS("$goog", { stock: sampleGoog })
+  const brkRows = runS("$brk.b", { stock: sampleBrk })
+  const errRows = runS("$zzzzzz", { stockError: "Symbol not found" })
+  const currRows = runS("$50")
+  const checks = [
+    ["$goog requests GOOG", reqs[0] && reqs[0][0] === "GOOG" && reqs[0][1] === false],
+    ["$goog loading row", loadingRows.length === 1 && loadingRows[0].provider === "stocks" && /Fetching \$GOOG/.test(loadingRows[0].title)],
+    ["$goog quote suppresses unrelated rows", loadedRows.length === 2 && loadedRows.every(r => r.provider === "stocks")],
+    ["$goog copy row has price & % change", loadedRows[0].copy === "GOOG $285.12 (+0.40%, prev close $283.98 · NASDAQ)" && loadedRows[0].actionLabel === "Copy"],
+    ["$goog second row opens Yahoo Finance", loadedRows[1].run && loadedRows[1].run.kind === "open" && loadedRows[1].run.target === "https://finance.yahoo.com/quote/GOOG"],
+    ["$brk.b matches BRK-B quote", brkRows.length === 2 && /BRK-B/.test(brkRows[0].copy)],
+    ["$zzzzzz error falls back to Yahoo Finance", errRows.length === 1 && /Symbol not found/.test(errRows[0].title) && errRows[0].run && errRows[0].run.kind === "open"],
+    ["$50 stays currency, not stock", currRows.length > 0 && currRows[0].provider === "currency"],
+    ["mode chip shows Stock for $goog only", (Engine.mode("$goog", config) || {}).label === "Stock" && Engine.mode("$50", config) === null]
+  ]
+  for (const [name, ok] of checks) { console.log((ok ? "ok  " : "FAIL") + "  stocks: " + name); if (!ok) fails++ } }
 { const m = q("?in"), none = q("?zzqx")
   const ok = m.some(r => r.helpTopic === "time") && m.some(r => r.helpTopic === "units") && none.length === 1 && /^No help matches/.test(none[0].title)
   console.log((ok ? "ok  " : "FAIL") + "  help search spans topics; misses say so"); if (!ok) fails++ }
