@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.saikomantisu.commandbar",
   "name": "Command Bar",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "Saikomantisu",
   "license": "MIT",
   "description": "Spotlight-style command bar: app launcher, file search, calculator, currency, time zones, date maths, emoji and symbols, kill process, ask your AI agent and your own keyword commands",
