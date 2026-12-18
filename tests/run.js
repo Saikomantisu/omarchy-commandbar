@@ -542,7 +542,7 @@ expect("constructor", null); expect("constructor x", null)
 { const fs = require("fs"), os = require("os"), { spawnSync } = require("child_process")
   const home = fs.mkdtempSync(os.tmpdir() + "/commandbar-bookmarks-")
   const env = Object.assign({}, process.env, { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: home + "/share", XDG_DATA_DIRS: home + "/none" })
-  const run = id => spawnSync("python3", [P + "bin/commandbar-bookmarks", id], { env })
+  const run = id => spawnSync("python3", [P + "bin/commandbar-bookmarks", id], { env, maxBuffer: 64 * 1024 * 1024 })
   const read = id => JSON.parse(run(id).stdout.toString())
   const cacheDir = home + "/.cache/omarchy-commandbar", cacheFile = cacheDir + "/bookmarks.json"
   const copies = () => fs.readdirSync(cacheDir).filter(n => n.startsWith("places-"))
@@ -615,6 +615,47 @@ c.commit()`, db, title, url])
   check("Firefox: ~/.config/mozilla/firefox comes before ~/.mozilla/firefox", read("firefox.desktop").bookmarks.map(x => x.title).join() === "New Firefox")
   fs.rmSync(home + "/.config/mozilla", { recursive: true })
   check("Firefox: ~/.mozilla/firefox when there's no XDG profile folder", read("firefox.desktop").bookmarks.map(x => x.title).join() === "Mozilla")
+
+  // size limits
+  fs.truncateSync(prof + "/places.sqlite", 256 * 1024 * 1024 + 1)   // sparse, and still a valid database
+  check("Firefox: a database over the size cap is left out", (r => r.status === 0 && JSON.parse(r.stdout).bookmarks.length === 0)(run("firefox.desktop")))
+  check("Firefox: no copy of it is left", copies().length === 0)
+  fs.rmSync(prof + "/places.sqlite")
+  spawnSync("python3", ["-c", `import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT);
+CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, title TEXT, dateAdded INTEGER);
+""")
+c.execute("INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, ?, 0)", ("f" * 5000,))
+c.execute("INSERT INTO moz_places VALUES (1, ?)", ("https://long.example/" + "x" * 5000,))
+c.execute("INSERT INTO moz_bookmarks VALUES (2, 1, 1, 1, 'Long address', 0)")
+for i in range(10, 20100):
+    c.execute("INSERT INTO moz_places VALUES (?, ?)", (i, "https://e.com/%d" % i))
+    c.execute("INSERT INTO moz_bookmarks VALUES (?, 1, ?, 1, ?, ?)", (i, i, "t" * 400, i))
+c.commit()`, prof + "/places.sqlite"])
+  const many = read("firefox.desktop").bookmarks
+  check("Firefox: the list stays within its size, oldest first, with names cut", many.length > 5000 && many.length <= 20000 && many[0].url === "https://e.com/10"
+    && many.every(x => x.title.length === 300 && x.folder.length === 300))
+  check("Firefox: the copy is removed when reading stops early", copies().length === 0)
+
+  const vivaldi = home + "/.config/vivaldi", marksFile = p => vivaldi + "/" + p + "/Bookmarks"
+  const bar = children => JSON.stringify({ roots: { bookmark_bar: { type: "folder", children } } })
+  const nodes = (n, from, pad) => Array.from({ length: n }, (_, i) => node("n" + (from + i), "https://e.com/" + (from + i) + pad))
+  fs.mkdirSync(vivaldi + "/Default", { recursive: true }); fs.mkdirSync(vivaldi + "/Profile 1")
+  fs.writeFileSync(marksFile("Default"), bar([node("Too big", "https://big.example/")]) + " ".repeat(32 * 1024 * 1024))   // valid JSON
+  fs.writeFileSync(marksFile("Profile 1"), bar([node("Small", "https://small.example/")]))
+  check("Chromium: a file over the size cap is left out, other profiles are kept", read("vivaldi.desktop").bookmarks.map(x => x.title).join() === "Small")
+  fs.writeFileSync(marksFile("Default"), bar(nodes(15000, 0, ""))); fs.writeFileSync(marksFile("Profile 1"), bar(nodes(15000, 15000, "")))
+  const capped = read("vivaldi.desktop").bookmarks
+  check("at most 20,000 bookmarks over all profiles, in order", capped.length === 20000 && capped[0].title === "n0" && capped[19999].title === "n19999")
+  fs.writeFileSync(marksFile("Default"), bar(nodes(15000, 0, "/" + "é".repeat(1000))))
+  const large = run("vivaldi.desktop")
+  check("the output stays under 6 MB or so, counted in bytes", large.stdout.length > 5e6 && large.stdout.length < 6.5 * 1024 * 1024)
+  check("a list at the size limit is still cached", JSON.parse(fs.readFileSync(cacheFile, "utf8")).result.bookmarks.length === JSON.parse(large.stdout).bookmarks.length)
+  const deep = (d, leaf) => d ? { type: "folder", name: "d".repeat(400), children: [deep(d - 1, leaf)] } : leaf
+  fs.writeFileSync(marksFile("Default"), bar([deep(50, node("Deep", "https://deep.example/"))])); fs.rmSync(marksFile("Profile 1"))
+  check("long nested folder names are cut", (l => l.length === 1 && l[0].folder.length === 300)(read("vivaldi.desktop").bookmarks))
 
   fs.writeFileSync(prof + "/places.sqlite", "this is not a database")
   const broken = run("firefox.desktop"), bj = JSON.parse(broken.stdout.toString())

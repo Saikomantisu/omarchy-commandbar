@@ -18,6 +18,9 @@ safe writer) with the size and modification time of every file it was read
 from. While none of them change, the cached list is printed and no browser
 file is opened or copied.
 
+Every file has a size cap, and so do the number of bookmarks and the size of
+the list. A profile whose bookmark file is over its cap is left out.
+
 Anything that goes wrong (no browser, no profiles, unreadable files) prints an
 empty list, so the bar carries on without bookmarks.
 
@@ -44,9 +47,16 @@ from importlib.util import module_from_spec, spec_from_loader
 HOME = os.path.expanduser("~")
 CACHE = os.path.join(HOME, ".cache", "omarchy-commandbar")
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
-LIMIT = 20000
+LIMIT = 20000                      # bookmarks, over all profiles
+TEXT_MAX = 300                     # characters in a title, folder or profile name
+URL_MAX = 4096                     # longer addresses are left out
+CHROMIUM_MAX = 32 * 1024 * 1024    # a profile's Bookmarks file
+STATE_MAX = 8 * 1024 * 1024        # Chromium's Local State
+INI_MAX = 1024 * 1024              # Firefox's profiles.ini
+PLACES_MAX = 256 * 1024 * 1024     # places.sqlite and its -wal; holds the history too
+OUTPUT_MAX = 6 * 1024 * 1024       # the list as JSON; below bookmarks.json's cap in commandbar-cache
 CACHE_NAME = "bookmarks.json"
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 STALE_COPY = 600   # seconds before a leftover places.sqlite copy is swept
 
 # Desktop id (without .desktop) → (name, kind, profile root)
@@ -86,6 +96,10 @@ FIREFOX = {
     "waterfox": ("Waterfox", ("waterfox", ".waterfox")),
     "floorp": ("Floorp", ("floorp", ".floorp")),
 }
+
+
+def trim(text):
+    return str(text)[:TEXT_MAX]
 
 
 def default_browser():
@@ -164,44 +178,57 @@ def chromium_profiles(root):
     return out
 
 
+def read_capped(path, limit):
+    """The whole file as text. Raises ValueError when it's over `limit` bytes,
+    having read no more than one byte past it."""
+    with open(path, "rb") as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("%s is larger than %d bytes" % (path, limit))
+    return data.decode("utf-8")
+
+
 def chromium_bookmarks(root):
+    """Yields bookmarks one at a time, so read() can stop early."""
     names = {}
     try:
-        with open(os.path.join(root, "Local State"), encoding="utf-8") as f:
-            cache = json.load(f).get("profile", {}).get("info_cache", {})
-            names = {k: v.get("name", k) for k, v in cache.items()}
-    except (OSError, ValueError, AttributeError):
+        state = json.loads(read_capped(os.path.join(root, "Local State"), STATE_MAX))
+        names = {k: v.get("name", k) for k, v in state.get("profile", {}).get("info_cache", {}).items()}
+    except (OSError, ValueError, AttributeError, RecursionError):
         pass
-    out = []
     for prof, path in chromium_profiles(root):
         try:
-            with open(path, encoding="utf-8") as f:
-                roots = json.load(f).get("roots", {})
-        except (OSError, ValueError):
+            roots = json.loads(read_capped(path, CHROMIUM_MAX)).get("roots", {})
+        except (OSError, ValueError, AttributeError, RecursionError):
+            continue
+        if not isinstance(roots, dict):
             continue
         label = names.get(prof, prof)
-
-        def walk(node, folder):
-            if node.get("type") == "url":
-                out.append({"title": node.get("name", ""), "url": node.get("url", ""),
-                            "folder": folder, "profile": label})
-            for child in node.get("children", []) or []:
-                sub = folder
-                if child.get("type") == "folder":
-                    sub = (folder + " / " if folder else "") + child.get("name", "")
-                walk(child, sub)
-
         for key in ("bookmark_bar", "other", "synced"):
             node = roots.get(key)
-            if isinstance(node, dict):
-                walk(node, "" if key == "bookmark_bar" else node.get("name", ""))
-    return out
+            if not isinstance(node, dict):
+                continue
+            # A stack of (node, folder), popped in the browser's order.
+            stack = [(node, "" if key == "bookmark_bar" else trim(node.get("name", "")))]
+            while stack:
+                node, folder = stack.pop()
+                if node.get("type") == "url":
+                    yield {"title": node.get("name", ""), "url": node.get("url", ""),
+                           "folder": folder, "profile": label}
+                children = node.get("children")
+                for child in reversed(children if isinstance(children, list) else []):
+                    if not isinstance(child, dict):
+                        continue
+                    sub = folder
+                    if child.get("type") == "folder":
+                        sub = trim((folder + " / " if folder else "") + trim(child.get("name", "")))
+                    stack.append((child, sub))
 
 
 def firefox_profiles(root):
     ini = ConfigParser(interpolation=None)
     try:
-        ini.read(os.path.join(root, "profiles.ini"), encoding="utf-8")
+        ini.read_string(read_capped(os.path.join(root, "profiles.ini"), INI_MAX))
     except Exception:
         return []
     found = []
@@ -235,9 +262,27 @@ def sweep_copies():
             pass
 
 
+def copy_places(db, folder):
+    """Copy places.sqlite and its -wal file, at most PLACES_MAX bytes together.
+    Bytes are counted while copying too, as the browser may still be writing."""
+    files = [(db + x, os.path.join(folder, "places.sqlite" + x))
+             for x in ("", "-wal") if os.path.isfile(db + x)]
+    if sum(os.path.getsize(src) for src, _ in files) > PLACES_MAX:
+        raise ValueError("places.sqlite is too large")
+    left = PLACES_MAX
+    for src, dst in files:
+        with open(src, "rb") as fin, open(dst, "wb") as fout:
+            while chunk := fin.read(min(1024 * 1024, left + 1)):
+                left -= len(chunk)
+                if left < 0:
+                    raise ValueError("places.sqlite is too large")
+                fout.write(chunk)
+
+
 def firefox_bookmarks(root):
+    """Yields bookmarks one at a time, so read() can stop early."""
     sweep_copies()
-    out = []
+    folders = {"menu": "Bookmarks Menu", "toolbar": "", "unfiled": "Other Bookmarks", "mobile": "Mobile Bookmarks"}
     for label, prof in firefox_profiles(root):
         db = os.path.join(prof, "places.sqlite")
         if not os.path.isfile(db):
@@ -248,27 +293,26 @@ def firefox_bookmarks(root):
         except OSError:
             continue
         try:
-            for suffix in ("", "-wal"):
-                if os.path.isfile(db + suffix):
-                    shutil.copy2(db + suffix, os.path.join(tmp, "places.sqlite" + suffix))
+            copy_places(db, tmp)
             with contextlib.closing(sqlite3.connect(os.path.join(tmp, "places.sqlite"))) as con:
                 rows = con.execute("""
-                    SELECT b.title, p.url, COALESCE(f.title, '')
+                    SELECT substr(b.title, 1, :text), p.url, substr(COALESCE(f.title, ''), 1, :text)
                     FROM moz_bookmarks b
                     JOIN moz_places p ON p.id = b.fk
                     LEFT JOIN moz_bookmarks f ON f.id = b.parent
                     WHERE b.type = 1
+                      AND (p.url LIKE 'http://%' OR p.url LIKE 'https://%')
+                      AND length(p.url) <= :url
                     ORDER BY b.dateAdded
-                """).fetchall()
+                    LIMIT :rows
+                """, {"text": TEXT_MAX, "url": URL_MAX, "rows": LIMIT})
+                for title, url, folder in rows:
+                    yield {"title": title or "", "url": url or "",
+                           "folder": folders.get(folder, folder), "profile": label}
         except Exception:
-            rows = []
+            pass   # too large or unreadable: go on to the next profile
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        folders = {"menu": "Bookmarks Menu", "toolbar": "", "unfiled": "Other Bookmarks", "mobile": "Mobile Bookmarks"}
-        for title, url, folder in rows:
-            out.append({"title": title or "", "url": url or "",
-                        "folder": folders.get(folder, folder), "profile": label})
-    return out
 
 
 def sources(kind, root):
@@ -328,18 +372,24 @@ def store(cache, key, result):
         pass   # too big or not writable: read the browser's files again next time
 
 
-def read(name, kind, root):
-    raw = chromium_bookmarks(root) if kind == "chromium" else firefox_bookmarks(root)
-    out, seen = [], set()
-    for b in raw:
-        url = str(b["url"])
-        if not url.lower().startswith(("http://", "https://")) or url in seen or len(url) > 4096:
-            continue
-        seen.add(url)
-        b["title"] = str(b["title"])[:300]
-        out.append(b)
-        if len(out) >= LIMIT:
-            break
+def read(kind, root):
+    """The http(s) bookmarks, each address once, up to LIMIT of them and
+    OUTPUT_MAX bytes of JSON."""
+    out, seen, size = [], set(), 0
+    with contextlib.closing(chromium_bookmarks(root) if kind == "chromium" else firefox_bookmarks(root)) as raw:
+        for b in raw:
+            url = str(b["url"])
+            if not url.lower().startswith(("http://", "https://")) or url in seen or len(url) > URL_MAX:
+                continue
+            for field in ("title", "folder", "profile"):
+                b[field] = trim(b[field])
+            size += len(json.dumps(b, ensure_ascii=False).encode("utf-8", "replace")) + 2   # ", "
+            if size > OUTPUT_MAX:
+                break
+            seen.add(url)
+            out.append(b)
+            if len(out) >= LIMIT:
+                break
     return out
 
 
@@ -358,7 +408,7 @@ def bookmarks(desktop_id):
     if hit is not None:
         return hit
     result["name"] = name
-    result["bookmarks"] = read(name, kind, root)
+    result["bookmarks"] = read(kind, root)
     if cache:
         store(cache, key, result)
     return result
