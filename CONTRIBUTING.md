@@ -58,7 +58,7 @@ All of these come with Omarchy:
 - `wl-copy` (from `wl-clipboard`): copying results
 - `xdg-open`: web keyword commands, web addresses and opening files
 - `fd` and `awk`: searching and browsing files
-- `head`: reading a random UUID from the kernel
+- `head`: reading a random UUID from the kernel, and capping the size of the bookmarks helper's output
 - `ps` and `kill` (from `procps-ng`): the process list
 - `date` and `timedatectl`: time zones
 - `uwsm-app` and `gtk-launch`: opening apps, the same way Omarchy's own launcher does

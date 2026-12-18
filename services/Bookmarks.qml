@@ -12,6 +12,9 @@ Item {
   id: bookmarks
   required property string helper
   property var config: ({})
+  // Same as bookmarks.json's cap in bin/commandbar-cache. The helper stops well
+  // before it, so a list is never cut short here.
+  readonly property int maxBytes: 8 * 1024 * 1024
   property var list: []             // [{ title, url, folder, profile }]
   property string browserName: ""   // "Brave"
   property string lastText: ""      // the helper's last output, to skip unchanged ones
@@ -22,7 +25,8 @@ Item {
     if (proc.running) return
     var settings = (bookmarks.config && bookmarks.config.bookmarks) || {}
     var browser = typeof settings.browser === "string" ? settings.browser : ""
-    proc.command = [bookmarks.helper, browser]
+    proc.command = ["bash", "-c", "\"$1\" \"$2\" | head -c \"$3\"",
+      "_", bookmarks.helper, browser, String(bookmarks.maxBytes)]
     proc.running = true
   }
 
