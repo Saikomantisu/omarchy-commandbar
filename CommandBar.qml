@@ -63,6 +63,10 @@ Item {
   readonly property int quickKeys: root.showingHelp ? 0 : 9
   readonly property bool showingHelp: root.rows.length > 0 && !!root.rows[0].help
   readonly property var selectedRow: root.rows[root.selectedIndex] || null
+  readonly property string activeStockSymbol: {
+    var m = /^\s*\$([A-Za-z][A-Za-z0-9.^=-]{0,15})\s*$/.exec(input.text || "")
+    return m ? m[1].toUpperCase() : ""
+  }
   readonly property bool noResults: root.rows.length === 0 && input.text.trim() !== ""
   property var mode: null           // { label, icon } while a prefix like ":" or "w " is typed
   // Last pointer position in window coordinates. Rows only take the selection
@@ -158,8 +162,13 @@ Item {
       requestFiles: files.request,
       requestFolder: files.browse,
       uuid: uuids.next,
-      requestUuid: uuids.request
+      requestUuid: uuids.request,
+      stock: stockService.quote,
+      stockLoading: stockService.loading,
+      stockError: stockService.error,
+      requestStock: stockService.request
     })
+    if (!root.activeStockSymbol && stockService.activeSymbol !== "") stockService.clear()
     root.mode = Engine.mode(input.text, root.config)
     if (root.selectedIndex >= root.rows.length) root.selectedIndex = Math.max(0, root.rows.length - 1)
     if (root.rows.length > 0) list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
@@ -267,6 +276,7 @@ Item {
   Bookmarks { id: bookmarks; helper: root.pluginDir + "/bin/commandbar-bookmarks"; config: root.config; onUpdated: root.refresh() }
   Files { id: files; onUpdated: root.refresh() }
   Uuids { id: uuids; onUpdated: root.refresh() }
+  Stocks { id: stockService; helper: root.pluginDir + "/bin/commandbar-stock"; onUpdated: root.refresh() }
 
   // ---------------------------------------------------------------- config
 
@@ -399,7 +409,15 @@ Item {
           height: 1
           color: root.foreground
           opacity: 0.1
-          visible: root.rows.length > 0 || root.noResults
+          visible: root.rows.length > 0 || root.noResults || stockPanel.visible
+        }
+
+        StockPanel {
+          id: stockPanel
+          bar: root
+          stocks: stockService
+          symbol: root.activeStockSymbol
+          width: parent.width
         }
 
         // ---------- nothing matched ----------
