@@ -106,6 +106,7 @@ var provider = {
   ],
   match: function(query, ctx) {
     if (ctx.filesOn && Files.isPath(query)) return []
+    if (ctx.clipboardOn && (ctx.keywords || []).indexOf("v") === -1 && /^\s*v\s/i.test(query)) return []   // clipboard mode
     var list = ctx.bookmarks || []
     var browser = ctx.browserName || ""
     if (MODE.test(query) && !isMode(query, ctx)) return []   // your own "b" command
