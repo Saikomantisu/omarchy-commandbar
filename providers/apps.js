@@ -1,7 +1,6 @@
 .pragma library
 .import "files.js" as Files
 .import "bookmarks.js" as Bookmarks
-.import "clipboard.js" as Clipboard
 
 // Launch installed applications. CommandBar.qml keeps a snapshot of the
 // visible desktop entries in ctx.apps:
@@ -68,7 +67,6 @@ var provider = {
   match: function(query, ctx) {
     if (/^\s*w\s/i.test(query)) return []   // "w …" is the windows-only mode
     if (Bookmarks.isMode(query, ctx)) return []   // "b …" is the bookmarks-only mode
-    if (Clipboard.isMode(query, ctx)) return []   // "v …" is clipboard mode
     if (ctx.filesOn && Files.isPath(query)) return []   // a path being browsed
     var q = query.trim().toLowerCase().replace(/\s+/g, " ")
     var apps = ctx.apps || []

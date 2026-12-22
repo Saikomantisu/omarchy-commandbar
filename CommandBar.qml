@@ -6,6 +6,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "lib/Engine.js" as Engine
+import "lib/Clip.js" as Clip
 import "services"
 import "ui"
 
@@ -60,11 +61,20 @@ Item {
   // grow so it fits without scrolling, as far as the screen allows.
   readonly property int maxRows: 7
   // Alt+1 … Alt+9 run the first nine results; the ? list doesn't have them.
-  readonly property int quickKeys: root.showingHelp ? 0 : 9
+  // Clipboard mode, where rows are narrow and Alt+P pins, doesn't either.
+  readonly property int quickKeys: root.showingHelp || root.clipMode ? 0 : 9
   readonly property bool showingHelp: root.rows.length > 0 && !!root.rows[0].help
   readonly property var selectedRow: root.rows[root.selectedIndex] || null
   readonly property bool noResults: root.rows.length === 0 && input.text.trim() !== ""
   property var mode: null           // { label, icon } while a prefix like ":" or "w " is typed
+  // "v …" widens the card and puts a preview beside the list, at a fixed
+  // height so it doesn't jump about while you type.
+  readonly property bool clipMode: !!root.mode && root.mode.id === "clipboard"
+  readonly property var selectedClip: root.clipMode && root.selectedRow ? root.selectedRow.clip : null
+  property string clipFilter: "all"
+  readonly property int clipHeight: Math.min(Style.space(430), Math.round(panel.height * 0.55))
+  onClipModeChanged: if (!root.clipMode) root.clipFilter = "all"
+  onSelectedClipChanged: clipboard.select(root.opened ? root.selectedClip : null)
   // Last pointer position in window coordinates. Rows only take the selection
   // on hover when this changes, so a list that grows or scrolls under a
   // resting pointer (the tall ? list) doesn't move the selection.
@@ -78,7 +88,7 @@ Item {
       total += root.rowSize(root.rows[i])
     return Math.min(total, panel.height * 0.6)
   }
-  property int cardWidth: Math.min(Style.space(640), panel.width - Style.gapsOut * 2)
+  property int cardWidth: Math.min(Style.space(root.clipMode ? 880 : 640), panel.width - Style.gapsOut * 2)
 
   // Nothing is listed until there's a query, so an empty bar is just the input.
   readonly property var rows: results
@@ -100,9 +110,11 @@ Item {
     zones.refresh()
     windows.refresh()
     bookmarks.refresh()   // new bookmarks, or a different default browser
+    clipboard.refresh()   // reads the history again only if it has changed
     files.forget()   // files may have come and gone since
     agent.refresh()   // picked up when it changes, even after the shell started
     root.recompute()   // the kept query may be time-sensitive ("time", "3pm to tokyo")
+    clipboard.select(root.selectedClip)
     // Like Spotlight: the last query comes back selected, so typing replaces it
     // and an arrow key keeps it.
     var given = typeof payload.query === "string"
@@ -111,11 +123,13 @@ Item {
 
   function close() {
     root.opened = false
+    clipboard.forgetPreview()
     root.saveLastQuery()
   }
 
   function dismiss() {
     root.opened = false
+    clipboard.forgetPreview()
     root.saveLastQuery()
     if (root.shell && typeof root.shell.hide === "function")
       root.shell.hide((root.manifest && root.manifest.id) || "io.github.saikomantisu.commandbar")
@@ -152,6 +166,8 @@ Item {
       agent: agent.name,
       files: files.result,
       folder: files.folder,
+      clipboard: clipboard.history,
+      clipFilter: root.clipFilter,
       home: root.home,
       requestProcesses: processes.request,
       requestRates: rates.refresh,
@@ -168,6 +184,21 @@ Item {
   // A service's data changed: show it if the bar is open.
   function refresh() {
     if (root.opened) root.recompute()
+  }
+
+  // The clipboard was read again: stay on the entry that was selected, unless
+  // it was the first, where the newest copy belongs.
+  function refreshClips() {
+    if (!root.opened) return
+    var clip = root.selectedIndex > 0 && root.selectedRow ? root.selectedRow.clip : null
+    root.recompute()
+    if (!clip) return
+    for (var i = 0; i < root.rows.length; i++) {
+      if (!root.rows[i].clip || root.rows[i].clip.key !== clip.key) continue
+      root.selectedIndex = i
+      list.positionViewAtIndex(i, ListView.Contain)
+      return
+    }
   }
 
   function move(delta) {
@@ -193,6 +224,7 @@ Item {
   function activate(index) {
     var row = root.rows[index]
     if (!row) return
+    if (row.clip) { root.finish(); clipboard.act("paste", row.clip); return }
     if (row.run) {
       root.finish()
       if (row.run.kind === "app") apps.launch(row.run.target, row.run.action)
@@ -209,6 +241,38 @@ Item {
     copier.stdinEnabled = true
     copier.running = true
   }
+
+  // ---------------------------------------------------------------- clipboard mode
+
+  function copyClip() {
+    var clip = root.selectedClip
+    if (!clip) return
+    root.finish()
+    clipboard.act("copy", clip)
+  }
+
+  // Alt+Enter: open, show in folder, copy a colour the other way, tidy JSON.
+  function secondClip() {
+    var clip = root.selectedClip, second = Clip.secondary(clip)
+    if (!second) return
+    root.finish()
+    if (second.id === "colour") clipboard.copyText(Clip.otherColourFormat(clip))
+    else clipboard.act(second.id, clip)
+  }
+
+  function pinClip() {
+    if (root.selectedClip) clipboard.togglePin(root.selectedClip)
+  }
+
+  function setClipFilter(id) {
+    if (root.clipFilter === id) return
+    root.clipFilter = id
+    root.selectedIndex = 0
+    root.recompute()
+    list.positionViewAtBeginning()
+  }
+
+  function scrollPreview(pages) { clipPreview.scroll(pages) }
 
   // What's copied (a decoded base64 secret, a file's path) is piped to
   // wl-copy's stdin, never put in its arguments, so it can't be read from
@@ -265,6 +329,12 @@ Item {
   Apps { id: apps; cache: cacheFiles; onUpdated: root.refresh() }
   Windows { id: windows; onUpdated: root.refresh() }
   Bookmarks { id: bookmarks; helper: root.pluginDir + "/bin/commandbar-bookmarks"; config: root.config; onUpdated: root.refresh() }
+  Clipboard {
+    id: clipboard
+    helper: root.pluginDir + "/bin/commandbar-clipboard"
+    active: root.configsLoaded && Engine.providerOn(root.config, "clipboard")
+    onUpdated: root.refreshClips()
+  }
   Files { id: files; onUpdated: root.refresh() }
   Uuids { id: uuids; onUpdated: root.refresh() }
 
@@ -433,19 +503,42 @@ Item {
           }
         }
 
-        ListView {
-          id: list
+        ClipFilters {
+          bar: root
           width: parent.width
-          height: root.listHeight
-          visible: root.rows.length > 0
-          model: root.rows
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          currentIndex: root.selectedIndex
+          visible: root.clipMode
+        }
 
-          delegate: ResultRow {
+        Item {
+          width: parent.width
+          height: root.clipMode ? root.clipHeight : root.listHeight
+          visible: root.rows.length > 0
+
+          ListView {
+            id: list
+            width: root.clipMode ? Math.round(parent.width * 0.4) : parent.width
+            height: parent.height
+            model: root.rows
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            currentIndex: root.selectedIndex
+
+            delegate: ResultRow {
+              bar: root
+              width: list.width
+            }
+          }
+
+          ClipPreview {
+            id: clipPreview
             bar: root
-            width: list.width
+            entry: root.selectedClip
+            preview: clipboard.preview
+            visible: root.clipMode
+            anchors.left: list.right
+            anchors.leftMargin: Style.spacing.md
+            anchors.right: parent.right
+            height: parent.height
           }
         }
 

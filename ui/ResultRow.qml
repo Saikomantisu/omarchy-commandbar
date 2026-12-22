@@ -55,6 +55,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       glyph: rowItem.modelData.icon || ""
       imageSource: rowItem.modelData.image ? rowItem.iconSource(rowItem.modelData.image) : ""
+      swatch: rowItem.modelData.swatch || ""
       selected: rowItem.selected
       size: rowItem.hero ? Math.round(rowItem.bar.tileSize * 1.4) : rowItem.bar.tileSize
       radius: rowItem.bar.tileRadius

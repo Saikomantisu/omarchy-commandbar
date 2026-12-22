@@ -1,11 +1,10 @@
 .pragma library
 .import "../lib/Clip.js" as Clip
-.import "files.js" as Files
 
 // Search Omarchy's clipboard history and paste from it. services/Clipboard.qml
 // reads the history through bin/commandbar-clipboard and keeps it, with your
 // pins, in ctx.clipboard: { loaded, available, entries }, each entry made by
-// Clip.prepare (kind, title, search text…).
+// Clip.build (kind, title, search text…).
 //
 //   v           everything you copied, pins first, in a wider view with a preview
 //   v gh issue  entries with all these words, in any order
@@ -13,25 +12,25 @@
 //               "clipboard": { "inGlobalSearch": false } in the config
 //
 // Tab in clipboard mode picks a kind (links, colours, code…), passed in as
-// ctx.clipFilter.
+// ctx.clipFilter. lib/Engine.js runs only this provider in "v …" mode, so a
+// clip search never mixes with sums, addresses or commands.
 
-var LIMIT = 300         // rows in "v " mode; the list only draws what's on screen
 var MIXED_LIMIT = 3     // among everything else
 var MODE = /^\s*v\s(.*)$/i
 var PLURAL = { text: "text", link: "links", colour: "colours", code: "code", file: "files", image: "images" }
 
-// "v …" is clipboard mode when the feature is on and none of your own keyword
-// commands is called "v" (yours wins). Apps and windows stand aside for it.
-function isMode(query, ctx) {
-  return !!(ctx && ctx.clipboardOn && (ctx.keywords || []).indexOf("v") === -1 && MODE.test(query))
+// "v …" is clipboard mode, unless one of your own keyword commands is called
+// "v" (yours wins).
+function isMode(query, keywords) {
+  return (keywords || []).indexOf("v") === -1 && MODE.test(query)
 }
 
 function row(e, score, mode) {
   return {
     title: e.title,
-    subtitle: Clip.describe(e),
-    icon: Clip.ICONS[e.kind] || Clip.ICONS.text,
-    swatch: e.kind === "colour" ? Clip.colourFormats({ r: e.colour.r, g: e.colour.g, b: e.colour.b }).hex : "",
+    subtitle: e.subtitle,
+    icon: e.icon,
+    swatch: e.swatch,
     group: mode ? (e.pinned ? "Pinned" : "Recent") : "Clipboard",
     score: score,
     copy: "",
@@ -41,7 +40,7 @@ function row(e, score, mode) {
 }
 
 function note(title, subtitle) {
-  return [{ title: title, subtitle: subtitle || "", icon: "󰅌", group: "Clipboard", score: 97, copy: "" }]
+  return [{ title: title, subtitle: subtitle || "", icon: "󰅌", group: "Recent", score: 97, copy: "" }]
 }
 
 var provider = {
@@ -56,8 +55,7 @@ var provider = {
       examples: [{ q: "v ", note: "Everything you copied, pins first" }, { q: "v github", note: "Only clips with all these words, in any order" }] }
   ],
   match: function(query, ctx) {
-    if (ctx.filesOn && Files.isPath(query)) return []
-    if (MODE.test(query) && !isMode(query, ctx)) return []   // your own "v" command
+    if (MODE.test(query) && !isMode(query, ctx.keywords)) return []   // your own "v" command
     var clip = ctx.clipboard
     var entries = (clip && clip.entries) || []
     var mode = query.match(MODE)
@@ -65,15 +63,15 @@ var provider = {
     if (mode) {
       if (!clip || !clip.loaded) return note("Reading your clipboard history…")
       if (!clip.available && entries.length === 0)
-        return note("No clipboard history to show", "Command Bar shows Omarchy's own clipboard history, which comes with Omarchy 4")
+        return note("No clipboard history to show", clip.problem || "It comes from Omarchy's own clipboard history, new in Omarchy 4")
       var w = Clip.words(mode[1])
       var filter = ctx.clipFilter || "all"
       var rows = []
-      for (var i = 0; i < entries.length && rows.length < LIMIT; i++) {
+      for (var i = 0; i < entries.length; i++) {
         var e = entries[i]
         if (filter !== "all" && e.kind !== filter) continue
         if (w.length && !Clip.matches(e, w)) continue
-        rows.push(row(e, 97 - rows.length * 0.001, true))
+        rows.push(row(e, 97 - rows.length * 0.0001, true))
       }
       if (rows.length === 0) {
         var kind = PLURAL[filter] || ""
@@ -85,7 +83,9 @@ var provider = {
     }
 
     // Mixed in with apps and the rest: a few clear matches, under apps (70+)
-    // and bookmarks (60+).
+    // and bookmarks (60+). Not while another mode is on ("kill …", ":fire",
+    // "~/Down", a web search): those answer one thing.
+    if (ctx.inMode) return []
     if (ctx.settings && ctx.settings.inGlobalSearch === false) return []
     var words = Clip.words(query)
     if (query.trim().length < 3 || entries.length === 0) return []

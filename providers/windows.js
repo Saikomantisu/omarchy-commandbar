@@ -2,7 +2,6 @@
 .import "files.js" as Files
 .import "apps.js" as Apps
 .import "bookmarks.js" as Bookmarks
-.import "clipboard.js" as Clipboard
 
 // Switch to an open window. CommandBar.qml takes a snapshot of Hyprland's
 // windows (hyprctl clients) each time the bar opens, in ctx.windows:
@@ -79,7 +78,6 @@ var provider = {
     })
     var apps = ctx.apps || []
     if (Bookmarks.isMode(query, ctx)) return []   // "b …" is the bookmarks-only mode
-    if (Clipboard.isMode(query, ctx)) return []   // "v …" is clipboard mode
     var mode = query.match(/^\s*w\s(.*)$/i)
     var q = (mode ? mode[1] : query).trim().toLowerCase().replace(/\s+/g, " ")
     var qw = Apps.words(q)

@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import "../lib/Clip.js" as Clip
 
 // Under the results: the selected row's group on the left, and on the right
 // the keys that act on it (Esc to go back, Tab to fill in, Enter).
@@ -8,6 +9,15 @@ Item {
   required property var bar
   readonly property var row: bar.selectedRow
   readonly property bool canComplete: bar.canComplete(row)
+
+  function clipHints(clip) {
+    var second = Clip.secondary(clip)
+    var out = [{ label: "Kind", key: "Tab" }]
+    if (clip.pinned || clip.kind !== "image") out.push({ label: clip.pinned ? "Unpin" : "Pin", key: "Alt+P" })
+    if (second) out.push({ label: second.label, key: "Alt+↵" })
+    out.push({ label: "Copy", key: "Ctrl+↵" })
+    return out
+  }
 
   height: bar.footerHeight
 
@@ -68,6 +78,29 @@ Item {
     Keycap { visible: footer.canComplete; label: "Tab"; anchors.verticalCenter: parent.verticalCenter; foreground: footer.bar.foreground; fontFamily: footer.bar.fontFamily; rounded: footer.bar.cornerRadius > 0 }
 
     Item { visible: footer.canComplete; width: Style.space(8); height: 1 }
+
+    // Clipboard mode: what the other keys do to the selected entry.
+    Repeater {
+      model: footer.bar.selectedClip ? footer.clipHints(footer.bar.selectedClip) : []
+      delegate: Row {
+        id: hint
+        required property var modelData
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(6)
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: hint.modelData.label
+          color: footer.bar.foreground
+          opacity: 0.55
+          font.family: footer.bar.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Keycap { label: hint.modelData.key; anchors.verticalCenter: parent.verticalCenter; foreground: footer.bar.foreground; fontFamily: footer.bar.fontFamily; rounded: footer.bar.cornerRadius > 0 }
+        Item { width: Style.space(8); height: 1 }
+      }
+    }
 
     Text {
       id: primary

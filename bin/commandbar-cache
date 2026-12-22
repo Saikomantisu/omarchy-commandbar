@@ -26,6 +26,7 @@ import sys
 
 LIMITS = {
     "bookmarks.json": 8 * 1024 * 1024,   # written by bin/commandbar-bookmarks
+    "clipboard-pins.json": 4 * 1024 * 1024,   # written by bin/commandbar-clipboard
     "last-query": 4 * 1024,
     "launches.json": 64 * 1024,
     "rates.json": 256 * 1024,   # matches ratesMaxBytes in CommandBar.qml
