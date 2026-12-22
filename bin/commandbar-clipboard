@@ -29,23 +29,42 @@ in /proc/<pid>/cmdline, and KEY is a hash of what was copied: enough to test
 guesses at a short one.
 """
 
-import fcntl
-import hashlib
-import json
 import os
-import re
-import stat
-import struct
-import subprocess
 import sys
-import time
 
 HOME = os.path.expanduser("~")
 HISTORY = os.path.join(HOME, ".local", "state", "omarchy", "clipboard-history.json")
-STATE = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
-IMAGES = os.path.join(STATE, "omarchy", "clipboard-images")
 PINS_NAME = "clipboard-pins.json"
 PINS = os.path.join(HOME, ".cache", "omarchy-commandbar", PINS_NAME)
+
+
+def stamps():
+    """Changes whenever the history or the pins do."""
+    out = []
+    for path in (HISTORY, PINS):
+        try:
+            st = os.lstat(path)
+            out.append("%d:%d:%d" % (st.st_ino, st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append("-")
+    return "/".join(out)
+
+
+# Most opens of the bar end here, so it comes before the slower imports.
+if __name__ == "__main__" and sys.argv[1:2] == ["list"] and sys.argv[2:] == [stamps()]:
+    print('{"unchanged":true}', end="")
+    sys.exit(0)
+
+import fcntl
+import hashlib
+import json
+import re
+import stat
+import struct
+import time
+
+STATE = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
+IMAGES = os.path.join(STATE, "omarchy", "clipboard-images")
 
 MAX_HISTORY_BYTES = 48 * 1024 * 1024   # the file is read whole; past this it is left alone
 MAX_ENTRIES = 500                       # what Omarchy keeps
@@ -80,21 +99,6 @@ class Refused(Exception):
 
 
 # ---------------------------------------------------------------- reading
-
-def stamp_of(st):
-    return "%d:%d:%d" % (st.st_ino, st.st_size, st.st_mtime_ns)
-
-
-def stamps():
-    """Changes whenever the history or the pins do."""
-    out = []
-    for path in (HISTORY, PINS):
-        try:
-            out.append(stamp_of(os.lstat(path)))
-        except OSError:
-            out.append("-")
-    return "/".join(out)
-
 
 def read_history():
     """The history file's bytes, or None when there is none. Refuses a
@@ -390,6 +394,7 @@ def scalar(text):
 
 
 def to_clipboard(data, mime):
+    import subprocess
     # wl-copy reads the clip on stdin, then serves it in the background. Its
     # output goes nowhere, so the background copy can't hold our pipes open.
     try:
@@ -406,6 +411,7 @@ def press_paste():
     Ctrl+V, or Ctrl+Shift+V in a terminal. Setups without it get Shift+Insert.
     The next form is tried only when Hyprland says it didn't know the one
     before, so nothing is pasted twice."""
+    import subprocess
     time.sleep(0.15)   # the bar has to give the keyboard back first
     for command in (["o.universal_paste"],
                     ['hl.dsp.send_shortcut({ mods = "SHIFT", key = "Insert" })'],
@@ -483,6 +489,7 @@ def preview(entry):
 
 
 def detach(argv):
+    import subprocess
     try:
         subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
