@@ -1,0 +1,35 @@
+[package]
+name = "commandbar-helpers"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Rust versions of Command Bar's bin/ helpers: same arguments, same input, same output"
+
+[lib]
+name = "commandbar"
+path = "src/lib.rs"
+
+[[bin]]
+name = "commandbar-cache"
+path = "src/bin/cache.rs"
+
+[[bin]]
+name = "commandbar-clipboard"
+path = "src/bin/clipboard.rs"
+
+[[bin]]
+name = "commandbar-bookmarks"
+path = "src/bin/bookmarks.rs"
+
+[dependencies]
+libc = "0.2"
+sha2 = "0.10"
+# Uses the system's libsqlite3, as Python's sqlite3 module does.
+rusqlite = { version = "0.32", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

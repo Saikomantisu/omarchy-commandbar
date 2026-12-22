@@ -9,6 +9,11 @@ const rates = { rates: { USD: 1, LKR: 300.5, EUR: 0.9, INR: 83.2, GBP: 0.78, JPY
 const zones = { "Asia/Colombo": { offset: 330, abbr: "+0530" }, "UTC": { offset: 0, abbr: "UTC" }, "America/New_York": { offset: -240, abbr: "EDT" }, "Europe/London": { offset: 60, abbr: "BST" }, "America/Los_Angeles": { offset: -420, abbr: "PDT" }, "Asia/Tokyo": { offset: 540, abbr: "JST" } }
 const now = () => new Date(2026, 8, 23, 14, 0)   // 23 Sep 2026 14:00 local
 let fails = 0
+// The helpers under test: bin/ in Python, or with COMMANDBAR_NATIVE set to a
+// folder (native/target/release), the Rust ones built there.
+const NATIVE = process.env.COMMANDBAR_NATIVE ? require("path").resolve(process.env.COMMANDBAR_NATIVE) + "/" : ""
+const helperCommand = (name, flags) => NATIVE ? [NATIVE + name] : ["python3"].concat(flags || [], P + "bin/" + name)
+const runHelper = (command, args, options) => require("child_process").spawnSync(command[0], command.slice(1).concat(args), options)
 let CLIP_TIMINGS = {}
 const emojis = JSON.parse(require("fs").readFileSync("/usr/share/omarchy/shell/plugins/emojis/emojis.json", "utf8"))
 const processes = [
@@ -436,7 +441,7 @@ expect("constructor", null); expect("constructor x", null)
 // bin/commandbar-cache, run against a throwaway HOME.
 { const fs = require("fs"), os = require("os"), { spawnSync } = require("child_process")
   const home = fs.mkdtempSync(os.tmpdir() + "/commandbar-home-"), dir = home + "/.cache/omarchy-commandbar"
-  const cache = (args, input) => spawnSync("python3", [P + "bin/commandbar-cache"].concat(args), { input: input || "", env: Object.assign({}, process.env, { HOME: home }) })
+  const cache = (args, input) => runHelper(helperCommand("commandbar-cache"), args, { input: input || "", env: Object.assign({}, process.env, { HOME: home }) })
   const check = (name, ok) => { console.log((ok ? "ok  " : "FAIL") + "  cache: " + name); if (!ok) fails++ }
   const read = name => { const r = cache(["read", name]); return r.status === 0 ? r.stdout.toString() : null }
 
@@ -543,7 +548,7 @@ expect("constructor", null); expect("constructor x", null)
 { const fs = require("fs"), os = require("os"), { spawnSync } = require("child_process")
   const home = fs.mkdtempSync(os.tmpdir() + "/commandbar-bookmarks-")
   const env = Object.assign({}, process.env, { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: home + "/share", XDG_DATA_DIRS: home + "/none" })
-  const run = id => spawnSync("python3", [P + "bin/commandbar-bookmarks", id], { env, maxBuffer: 64 * 1024 * 1024 })
+  const run = id => runHelper(helperCommand("commandbar-bookmarks"), [id], { env, maxBuffer: 64 * 1024 * 1024 })
   const read = id => JSON.parse(run(id).stdout.toString())
   const cacheDir = home + "/.cache/omarchy-commandbar", cacheFile = cacheDir + "/bookmarks.json"
   const copies = () => fs.readdirSync(cacheDir).filter(n => n.startsWith("places-"))
@@ -757,9 +762,11 @@ c.commit()`, prof + "/places.sqlite"])
   for (const name of ["wl-copy", "hyprctl", "xdg-open"])
     fs.writeFileSync(stubs + "/" + name, "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$STUBS/" + name + ".args\"\ncat > \"$STUBS/" + name + ".in\"\n" + (name === "hyprctl" ? "echo ok\n" : ""), { mode: 0o755 })
   const env = Object.assign({}, process.env, { HOME: home, XDG_STATE_HOME: "", PATH: stubs + ":" + process.env.PATH, STUBS: stubs })
-  const helper = (args, input) => spawnSync("python3", ["-I", P + "bin/commandbar-clipboard"].concat(args), { input: input === undefined ? "" : input, env, maxBuffer: 64 << 20 })
+  const helper = (args, input) => runHelper(helperCommand("commandbar-clipboard", ["-I"]), args, { input: input === undefined ? "" : input, env, maxBuffer: 64 << 20 })
   const list = stamp => { const r = helper(["list"].concat(stamp ? [stamp] : [])); return r.status === 0 ? JSON.parse(r.stdout) : { failed: r.status, err: r.stderr.toString() } }
-  const act = (action, req) => { for (const f of fs.readdirSync(stubs)) if (/\.(args|in)$/.test(f)) fs.rmSync(stubs + "/" + f); return helper([action], JSON.stringify(req)) }
+  const act = (action, req) => { for (const f of fs.readdirSync(stubs)) if (/\.(args|in)$/.test(f)) fs.rmSync(stubs + "/" + f); const r = helper([action], JSON.stringify(req)); if (action === "open" && r.status === 0) opened(); return r }
+  // xdg-open is started and left to run, so it can still be starting when the helper is done.
+  const opened = () => { for (let n = 0; n < 200 && got("xdg-open.in") === null; n++) spawnSync("sleep", ["0.01"]) }
   const got = name => fs.existsSync(stubs + "/" + name) ? fs.readFileSync(stubs + "/" + name, "utf8") : null
   const check = (name, ok, extra) => { console.log((ok ? "ok  " : "FAIL") + "  clipboard helper: " + name + (extra ? " → " + extra : "")); if (!ok) fails++ }
   const png = (w, h) => {
