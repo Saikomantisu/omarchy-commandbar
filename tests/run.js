@@ -525,6 +525,12 @@ expect("constructor", null); expect("constructor x", null)
   check("brave still opens Brave first", bq("brave")[0].title === "Brave")
   check("no bookmarks (no browser, helper failed) lists nothing", Engine.run("b x", config, { bookmarks: [], browserName: "" }).length === 0
     && Engine.run("b ", config, {}).length === 0 && Engine.run("wiki", config, { apps }).every(r => r.provider !== "bookmarks"))
+  // Bookmarks.qml puts a new list in place of the old one, here the same length and in the same order
+  const titles = (q, list) => Engine.run(q, config, { bookmarks: list, browserName: "Brave", now }).map(r => r.title).join()
+  const renamed = marks.map(m => m.title === "Team Wiki" ? Object.assign({}, m, { title: "Handbook", url: "https://handbook.example.com/" }) : m)
+  check("a new list is searched by its own text, not the last one's", titles("b wiki", marks) === "Team Wiki" && titles("b wiki", renamed) === ""
+    && titles("b handbook", renamed) === "Handbook" && titles("b wiki", marks) === "Team Wiki")
+  check("searching adds nothing to the bookmarks", marks.every(m => Object.keys(m).join() === "title,url,folder,profile"))
   const off = Object.assign({}, config, { bookmarks: { inGlobalSearch: false } })
   const offq = query => Engine.run(query, off, { bookmarks: marks, browserName: "Brave", apps, windows: openWindows, now })
   check("inGlobalSearch: false keeps them out of normal search", offq("wiki").every(r => r.provider !== "bookmarks"))
@@ -561,6 +567,19 @@ expect("constructor", null); expect("constructor x", null)
   check("Chromium: every profile, named from Local State", b.name === "Brave" && b.bookmarks.map(x => x.title).join("|") === "GitHub|Docs|Jira"
     && b.bookmarks[1].folder === "Dev" && b.bookmarks[2].profile === "Work")
   check("only http(s), each address once", b.bookmarks.every(x => /^https?:/.test(x.url)) && new Set(b.bookmarks.map(x => x.url)).size === b.bookmarks.length)
+
+  // Half an emoji (a lone surrogate), which UTF-8 can't hold. JSON.stringify writes it as \\ud83d, like a browser's file can.
+  const chrome = home + "/.config/google-chrome"
+  fs.mkdirSync(chrome + "/Default", { recursive: true })
+  fs.writeFileSync(chrome + "/Local State", JSON.stringify({ profile: { info_cache: { "Default": { name: "Me\ud83d" } } } }))
+  fs.writeFileSync(chrome + "/Default/Bookmarks", JSON.stringify({ roots: { bookmark_bar: { type: "folder", children: [
+    { type: "folder", name: "Fun\ude00", children: [node("Half \ud83d", "https://half.example/\ud83d")] }, node("Whole \ud83d\ude00", "https://whole.example/")] } } }))
+  const half = run("google-chrome.desktop")
+  check("half an emoji is replaced, and every bookmark still loads", half.status === 0 && half.stdout.toString() !== ""
+    && JSON.parse(half.stdout).bookmarks.map(x => [x.title, x.url, x.folder, x.profile].join(" ")).join("|")
+      === "Half \ufffd https://half.example/\ufffd Fun\ufffd Me\ufffd|Whole \ud83d\ude00 https://whole.example/  Me\ufffd")
+  check("a list that had half an emoji is cached", JSON.parse(fs.readFileSync(cacheFile, "utf8")).result.name === "Chrome")
+  read("brave-browser.desktop")   // puts Brave's list back in the cache for the checks below
 
   // the cache: reused while the files are unchanged, reread when one changes
   const saved = JSON.parse(fs.readFileSync(cacheFile, "utf8"))
