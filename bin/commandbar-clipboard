@@ -1,0 +1,580 @@
+#!/usr/bin/env python3
+"""Read Omarchy's clipboard history for Command Bar, act on an entry, and keep pins.
+
+Omarchy 4's shell keeps the history (watcher, password-manager skip, storage)
+in ~/.local/state/omarchy/clipboard-history.json. This helper only reads it:
+Omarchy keeps the history in memory and rewrites the file, so anything written
+here would be undone, and deleting stays in Omarchy's own panel. Pins are
+copies kept in ~/.cache/omarchy-commandbar/clipboard-pins.json, written
+through bin/commandbar-cache's private, atomic writes.
+
+Every entry is untrusted: any app or web page can put text on the clipboard.
+So entry text never goes into a command line. It reaches wl-copy on stdin,
+links are opened only when they are plain http(s) or mailto addresses, files
+only by showing their folder, and images only from Omarchy's image folder and
+only when their first bytes are those of the type they claim to be.
+
+Usage:
+  commandbar-clipboard list [STAMP]   pins and entries as JSON, or
+                                      {"unchanged":true} when STAMP still fits
+  commandbar-clipboard ACTION         preview, paste, copy, open, tidy, pin or
+                                      unpin the entry named on stdin:
+                                        {"key": KEY, "i": INDEX}  from `list`
+                                        {"key": KEY, "pin": true} a pin
+                                        {"text": TEXT}            copy only: a
+                                           colour written in another format
+
+Requests come on stdin because arguments can be read by anyone on the machine
+in /proc/<pid>/cmdline, and KEY is a hash of what was copied: enough to test
+guesses at a short one.
+"""
+
+import os
+import sys
+
+HOME = os.path.expanduser("~")
+HISTORY = os.path.join(HOME, ".local", "state", "omarchy", "clipboard-history.json")
+PINS_NAME = "clipboard-pins.json"
+PINS = os.path.join(HOME, ".cache", "omarchy-commandbar", PINS_NAME)
+
+
+def stamps():
+    """Changes whenever the history or the pins do."""
+    out = []
+    for path in (HISTORY, PINS):
+        try:
+            st = os.lstat(path)
+            out.append("%d:%d:%d" % (st.st_ino, st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append("-")
+    return "/".join(out)
+
+
+# Most opens of the bar end here, so it comes before the slower imports.
+if __name__ == "__main__" and sys.argv[1:2] == ["list"] and sys.argv[2:] == [stamps()]:
+    print('{"unchanged":true}', end="")
+    sys.exit(0)
+
+import fcntl
+import hashlib
+import json
+import re
+import stat
+import struct
+import time
+
+STATE = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
+IMAGES = os.path.join(STATE, "omarchy", "clipboard-images")
+
+MAX_HISTORY_BYTES = 48 * 1024 * 1024   # the file is read whole; past this it is left alone
+MAX_ENTRIES = 500                       # what Omarchy keeps
+LIST_CHARS = 2000                       # of each entry, for the list and search; same as in lib/Clip.js
+PREVIEW_CHARS = 8000                    # of the selected entry
+MAX_PATHS = 20
+MAX_SCAN = 65536                        # how far into an entry file paths and hidden characters are looked for
+MAX_REQUEST = 64 * 1024
+MAX_COLOUR = 64
+MAX_TIDY = 256 * 1024
+MAX_TIDY_OUT = 1024 * 1024
+MAX_TIDY_DEPTH = 100
+MAX_PINS = 50
+MAX_PIN_CHARS = 32768
+MAX_IMAGE_BYTES = 40 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40 * 1000 * 1000     # decoded for a preview: 160 MB at most, for a moment
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/tiff")
+IMAGE_NAME = re.compile(r"[0-9a-f]{64}\.(?:png|jpe?g|webp|gif|bmp|tiff?)")   # what Omarchy's capture.sh writes
+TEXT_TYPE = "text/plain;charset=utf-8"
+
+# Control characters but tab and newline, characters that reorder or hide
+# text, and halves of surrogate pairs. None of them is ever shown.
+UNSAFE = re.compile("[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e"
+                    "\u2028\u2029\u2060-\u206f\ufeff\ufff9-\ufffb\ud800-\udfff\U000e0000-\U000e007f]")
+LINK = re.compile(r"https?://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?(?:[/?#].*)?", re.I | re.A)
+MAILTO = re.compile(r"mailto:[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,253}", re.I | re.A)
+BAD_IN_LINK = re.compile(r"[\s\x00-\x1f\x7f-\x9f<>\"'`\\]")
+
+
+class Refused(Exception):
+    """Shown to the user as it is, so it never holds any of an entry's text."""
+
+
+# ---------------------------------------------------------------- reading
+
+def read_history():
+    """The history file's bytes, or None when there is none. Refuses a
+    symlink, another user's file or one over the size cap."""
+    try:
+        fd = os.open(HISTORY, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError:
+        raise Refused("Omarchy's clipboard history can't be opened")
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            raise Refused("Omarchy's clipboard history isn't a regular file of yours")
+        data = f.read(MAX_HISTORY_BYTES + 1) if st.st_size <= MAX_HISTORY_BYTES else None
+    if data is None or len(data) > MAX_HISTORY_BYTES:
+        raise Refused("Omarchy's clipboard history is over %d MB" % (MAX_HISTORY_BYTES >> 20))
+    return data
+
+
+def history():
+    data = read_history()
+    if data is None:
+        return None
+    try:
+        parsed = json.loads(data.decode("utf-8", "replace"))
+    except (ValueError, RecursionError):
+        raise Refused("Omarchy's clipboard history can't be read")
+    if not isinstance(parsed, list):
+        raise Refused("Omarchy's clipboard history can't be read")
+    return parsed[:MAX_ENTRIES]
+
+
+def is_image(entry):
+    return isinstance(entry, dict) and entry.get("type") == "image"
+
+
+def entry_text(entry):
+    if isinstance(entry, str):
+        return entry
+    if isinstance(entry, dict) and entry.get("type") == "text" and isinstance(entry.get("text"), str):
+        return entry["text"]
+    return None
+
+
+def key_of(entry):
+    raw = "image:" + str(entry.get("path", "")) if is_image(entry) else "text:" + (entry_text(entry) or "")
+    return hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()[:20]
+
+
+def clean(text):
+    return UNSAFE.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def file_paths(text):
+    """file:// lines, decoded, as Omarchy reads them."""
+    from urllib.parse import unquote
+    out = []
+    for line in text[:MAX_SCAN].splitlines():
+        v = line.strip()
+        if not v.startswith("file://"):
+            continue
+        p = v[7:]
+        if p.startswith("localhost/"):
+            p = p[9:]
+        p = unquote(p)
+        if not p.startswith("/") or "\x00" in p:
+            continue
+        out.append(p)
+        if len(out) >= MAX_PATHS:
+            break
+    return out
+
+
+# ---------------------------------------------------------------- images
+
+def image_file(entry):
+    """An open descriptor for the entry's image, or None: only a regular file
+    of yours, directly in Omarchy's image folder, named as Omarchy names them."""
+    path = entry.get("path")
+    if not isinstance(path, str) or entry.get("mime", "image/png") not in IMAGE_TYPES:
+        return None
+    folder, name = os.path.split(path)
+    if not IMAGE_NAME.fullmatch(name) or os.path.realpath(folder) != os.path.realpath(IMAGES):
+        return None
+    try:
+        fd = os.open(os.path.join(IMAGES, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or not 0 < st.st_size <= MAX_IMAGE_BYTES:
+        os.close(fd)
+        return None
+    return fd
+
+
+def jpeg_size(data):
+    i = 2
+    while i + 9 <= len(data) and data[i] == 0xFF:
+        marker, length = data[i + 1], struct.unpack(">H", data[i + 2:i + 4])[0]
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            h, w = struct.unpack(">HH", data[i + 5:i + 9])
+            return w, h
+        if length < 2:
+            return None
+        i += 2 + length
+    return None
+
+
+def image_size(data):
+    """Width and height from an image's first bytes, or None. Qt picks its
+    decoder from the content, not the name, so this is also what keeps an SVG
+    or a TIFF called .png away from it: only these five types are previewed."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR" and len(data) >= 24:
+        return struct.unpack(">II", data[16:24])
+    if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 10:
+        return struct.unpack("<HH", data[6:10])
+    if data[:2] == b"BM" and len(data) >= 26 and struct.unpack("<I", data[14:18])[0] >= 40:
+        w, h = struct.unpack("<ii", data[18:26])
+        return w, abs(h)
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
+        kind = data[12:16]
+        if kind == b"VP8X":
+            return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+        if kind == b"VP8L" and data[20] == 0x2F:
+            bits = int.from_bytes(data[21:25], "little")
+            return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
+        if kind == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+            w, h = struct.unpack("<HH", data[26:30])
+            return w & 0x3FFF, h & 0x3FFF
+    if data[:3] == b"\xff\xd8\xff":
+        return jpeg_size(data)
+    return None
+
+
+def image_summary(index, entry):
+    mime = entry.get("mime", "image/png")
+    out = {"i": index, "key": key_of(entry), "type": "image", "mime": mime if mime in IMAGE_TYPES else "", "path": ""}
+    fd = image_file(entry)
+    if fd is None:
+        return out
+    with os.fdopen(fd, "rb") as f:
+        out["bytes"] = os.fstat(fd).st_size
+        head = f.read(32)
+        size = image_size(head + f.read(MAX_SCAN) if head[:2] == b"\xff\xd8" else head)
+    if size:
+        out["width"], out["height"] = size
+        if 0 < size[0] * size[1] <= MAX_IMAGE_PIXELS:
+            out["path"] = os.path.join(os.path.realpath(IMAGES), os.path.basename(entry["path"]))
+    return out
+
+
+# ---------------------------------------------------------------- pins
+
+def cache_module():
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    sys.dont_write_bytecode = True   # no __pycache__ in the plugin folder
+    here = os.path.dirname(os.path.realpath(__file__))
+    loader = SourceFileLoader("commandbar_cache", os.path.join(here, "commandbar-cache"))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def parse_pins(data):
+    if not data:
+        return []
+    try:
+        pins = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise Refused("Your pins file can't be read")
+    if not isinstance(pins, list):
+        raise Refused("Your pins file can't be read")
+    return [p for p in pins if isinstance(p, str) and p.strip() and len(p) <= MAX_PIN_CHARS][:MAX_PINS]
+
+
+def with_pins(change=None):
+    """The pinned texts, newest first; with `change`, what it returns is saved."""
+    if change is None and not os.path.lexists(PINS):
+        return []
+    cache = cache_module()
+    try:
+        dirfd = cache.open_dir(cache.cache_dir())
+        try:
+            fcntl.flock(dirfd, fcntl.LOCK_EX if change else fcntl.LOCK_SH)
+            pins = parse_pins(cache.read_file(dirfd, PINS_NAME))
+            if change:
+                pins = change(pins)
+                cache.write_file(dirfd, PINS_NAME, json.dumps(pins, ensure_ascii=False).encode("utf-8"))
+            return pins
+        finally:
+            os.close(dirfd)
+    except cache.Unsafe:
+        raise Refused("Your pins can't be saved" if change else "Your pins file can't be read")
+    except OSError:
+        raise Refused("Your pins can't be saved" if change else "Your pins file can't be read")
+
+
+def pin(entry):
+    text = entry_text(entry)
+    if text is None:
+        raise Refused("Images can't be pinned")
+    if len(text) > MAX_PIN_CHARS:
+        raise Refused("That's too long to pin")
+    text, key = scalar(text), key_of(entry)
+
+    def add(pins):
+        rest = [p for p in pins if key_of(p) != key]
+        if len(rest) >= MAX_PINS:
+            raise Refused("You already have %d pins, so unpin one first" % MAX_PINS)
+        return [text] + rest
+    with_pins(add)
+
+
+def unpin(key):
+    with_pins(lambda pins: [p for p in pins if key_of(p) != key])
+
+
+# ---------------------------------------------------------------- list
+
+def summary(index, entry):
+    if is_image(entry):
+        return image_summary(index, entry)
+    text = entry_text(entry)
+    if text is None or not text.strip():
+        return None
+    out = {"i": index, "key": key_of(entry), "type": "text", "text": clean(text[:LIST_CHARS]),
+           "length": len(text), "lines": text.count("\n") + 1}
+    hidden = len(UNSAFE.findall(text[:MAX_SCAN].replace("\r", "")))
+    if hidden:
+        out["hidden"] = hidden
+    # Files only when every line is one. With anything else in it, it's shown
+    # as the text it is, so what would be pasted is never hidden.
+    if text.lstrip()[:7] == "file://" and len(text) <= MAX_SCAN:
+        lines = [v for v in text.splitlines() if v.strip()]
+        paths = file_paths(text)
+        if paths and len(paths) == min(len(lines), MAX_PATHS) and all(v.strip().startswith("file://") for v in lines):
+            out["type"] = "file"
+            out["paths"] = [clean(p) for p in paths]
+            out["files"] = len(lines)
+    return out
+
+
+def cmd_list(known):
+    stamp = stamps()   # before reading, so a change made meanwhile is seen next time
+    if known == stamp:
+        return {"unchanged": True}
+    problem, entries, pins = "", None, []
+    try:
+        entries = history()
+    except Refused as e:
+        problem = str(e)
+    try:
+        pins = with_pins()
+    except Refused as e:
+        problem = problem or str(e)
+    return {
+        "stamp": stamp, "available": entries is not None, "problem": problem,
+        "pins": [s for s in (summary(-1, p) for p in pins) if s],
+        "entries": [s for s in (summary(i, e) for i, e in enumerate(entries or [])) if s],
+    }
+
+
+# ---------------------------------------------------------------- acting
+
+def request():
+    data = sys.stdin.buffer.read(MAX_REQUEST + 1)
+    try:
+        req = json.loads(data.decode("utf-8")) if len(data) <= MAX_REQUEST else None
+    except (ValueError, RecursionError):
+        req = None
+    if not isinstance(req, dict):
+        raise Refused("Bad request")
+    return req
+
+
+def find(req):
+    """The entry a request names. The key is a hash of the whole entry, so
+    what comes back is always what was on screen, even if a copy made since
+    has moved it; if it's gone, nothing else stands in for it."""
+    key, i = req.get("key"), req.get("i")
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{20}", key):
+        raise Refused("Bad request")
+    entries = with_pins() if req.get("pin") is True else history() or []
+    if type(i) is int and 0 <= i < len(entries) and key_of(entries[i]) == key:
+        return entries[i]
+    for entry in entries:
+        if key_of(entry) == key:
+            return entry
+    raise Refused("That copy is no longer in the history")
+
+
+def scalar(text):
+    """Halves of surrogate pairs, which UTF-8 can't hold, become U+FFFD."""
+    return re.sub("[\ud800-\udfff]", "\ufffd", text)
+
+
+def to_clipboard(data, mime):
+    import subprocess
+    # wl-copy reads the clip on stdin, then serves it in the background. Its
+    # output goes nowhere, so the background copy can't hold our pipes open.
+    try:
+        r = subprocess.run(["wl-copy", "--type", mime], input=data, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Refused("wl-copy couldn't copy it")
+    if r.returncode != 0:
+        raise Refused("wl-copy couldn't copy it")
+
+
+def press_paste():
+    """Pastes into the window you were in, the way Omarchy's Super+V does:
+    Ctrl+V, or Ctrl+Shift+V in a terminal. Setups without it get Shift+Insert.
+    The next form is tried only when Hyprland says it didn't know the one
+    before, so nothing is pasted twice."""
+    import subprocess
+    time.sleep(0.15)   # the bar has to give the keyboard back first
+    for command in (["o.universal_paste"],
+                    ['hl.dsp.send_shortcut({ mods = "SHIFT", key = "Insert" })'],
+                    ["sendshortcut", "SHIFT, Insert, activewindow"]):
+        try:
+            r = subprocess.run(["hyprctl", "dispatch"] + command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            break
+        if not re.match(rb"\s*(?:error|invalid|unknown|current config)", r.stdout, re.I) and r.returncode == 0:
+            return
+    raise Refused("It's copied, but couldn't be pasted for you")
+
+
+def safe_link(text):
+    s = text.strip()
+    if len(s) > 2048 or BAD_IN_LINK.search(s) or UNSAFE.search(s):
+        return ""
+    if not (LINK.fullmatch(s) or MAILTO.fullmatch(s)):
+        return ""
+    scheme, rest = s.split(":", 1)
+    return scheme.lower() + ":" + rest
+
+
+def tidy(text):
+    """Reindents JSON without rewriting its values, so numbers and strings
+    stay exactly as they were. Refuses anything that isn't valid JSON."""
+    if len(text) > MAX_TIDY:
+        raise Refused("That JSON is too long to tidy")
+
+    def reject(name):
+        raise ValueError(name)
+
+    try:
+        value = json.loads(text, parse_int=str, parse_float=str, parse_constant=reject)
+    except (ValueError, RecursionError):
+        value = None
+    if not isinstance(value, (dict, list)):
+        raise Refused("That isn't valid JSON")
+    out, size, depth = [], 0, 0
+    tokens = [t for t in re.findall(r'"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+', text)]
+    for n, t in enumerate(tokens):
+        after = tokens[n + 1] if n + 1 < len(tokens) else ""
+        if t in "{[":
+            depth += 1
+            piece = t if after in "}]" else t + "\n" + "  " * depth
+        elif t in "}]":
+            depth -= 1
+            piece = t if tokens[n - 1] in "{[" else "\n" + "  " * depth + t
+        elif t == ",":
+            piece = ",\n" + "  " * depth
+        elif t == ":":
+            piece = ": "
+        else:
+            piece = t
+        # Deep nesting turns a little text into a lot of indentation.
+        size += len(piece)
+        if depth > MAX_TIDY_DEPTH or size > MAX_TIDY_OUT:
+            raise Refused("That JSON is too deep or too long to tidy")
+        out.append(piece)
+    return "".join(out)
+
+
+def preview(entry):
+    text = entry_text(entry)
+    if text is None:
+        raise Refused("Nothing to preview")
+    shown, is_json = text, False
+    if text.lstrip()[:1] in ("{", "["):
+        try:
+            shown, is_json = tidy(text), True
+        except Refused:
+            pass
+    return {"key": key_of(entry), "text": clean(shown[:PREVIEW_CHARS]), "cut": len(shown) > PREVIEW_CHARS, "json": is_json}
+
+
+def detach(argv):
+    import subprocess
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+    except OSError:
+        raise Refused("xdg-open couldn't be started")
+
+
+def copy(entry):
+    if not is_image(entry):
+        to_clipboard(scalar(entry_text(entry) or "").encode("utf-8"), TEXT_TYPE)
+        return
+    fd = image_file(entry)
+    if fd is None:
+        raise Refused("That image is no longer there")
+    with os.fdopen(fd, "rb") as f:
+        to_clipboard(f.read(MAX_IMAGE_BYTES), entry.get("mime", "image/png"))
+
+
+def show(entry):
+    if is_image(entry):
+        image = image_summary(0, entry)
+        if not image["path"]:
+            raise Refused("That image can't be opened")
+        return detach(["xdg-open", image["path"]])
+    text = entry_text(entry) or ""
+    link = safe_link(text)
+    if link:
+        return detach(["xdg-open", link])
+    # Files are never opened or run, only their folder is shown.
+    for path in file_paths(text):
+        folder = "/" + os.path.dirname(os.path.normpath(path)).lstrip("/")
+        if os.path.isdir(folder):
+            return detach(["xdg-open", folder])
+    raise Refused("That folder isn't there" if file_paths(text) else "Nothing to open")
+
+
+def act(action, req):
+    if action == "unpin":
+        unpin(req.get("key"))
+    elif action == "copy" and isinstance(req.get("text"), str):
+        text = req["text"]
+        if not 0 < len(text) <= MAX_COLOUR or UNSAFE.search(text):
+            raise Refused("Bad request")
+        to_clipboard(text.encode("utf-8"), TEXT_TYPE)
+    else:
+        entry = find(req)
+        if action == "preview":
+            return preview(entry)
+        if action == "pin":
+            pin(entry)
+        elif action == "open":
+            show(entry)
+        elif action == "tidy":
+            to_clipboard(scalar(tidy(entry_text(entry) or "")).encode("utf-8"), TEXT_TYPE)
+        else:
+            copy(entry)
+            if action == "paste":
+                press_paste()
+    return None
+
+
+def main(argv):
+    if argv and argv[0] == "list" and len(argv) <= 2:
+        out = cmd_list(argv[1] if len(argv) == 2 else "")
+    elif len(argv) == 1 and argv[0] in ("preview", "paste", "copy", "open", "tidy", "pin", "unpin"):
+        out = act(argv[0], request())
+    else:
+        print("usage: commandbar-clipboard list [STAMP] | preview|paste|copy|open|tidy|pin|unpin < request", file=sys.stderr)
+        return 2
+    if out is not None:
+        sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Refused as e:
+        print(e, file=sys.stderr)
+        sys.exit(3)
+    except Exception as e:
+        # Only the kind of error: its message could quote an entry.
+        print("commandbar-clipboard: %s" % type(e).__name__, file=sys.stderr)
+        sys.exit(1)

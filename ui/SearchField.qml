@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Io
 import qs.Commons
+import "../lib/Clip.js" as Clip
 
 // The search input, with the mode chip a prefix puts up (Emoji, Windows,
 // Search Google…) or, while it's empty, the "? for help" hint. The keys
@@ -11,6 +12,22 @@ Item {
   property alias input: textInput
 
   height: bar.inputHeight
+
+  // The keys that only clipboard mode ("v …") has. Ctrl+P already moves the
+  // selection up, so pinning is Alt+P.
+  function clipKey(event) {
+    var bar = field.bar
+    var enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+    if (enter && event.modifiers & Qt.ControlModifier) bar.copyClip()
+    else if (enter && event.modifiers & Qt.AltModifier) bar.secondClip()
+    else if (event.key === Qt.Key_P && event.modifiers & Qt.AltModifier) bar.pinClip()
+    else if (event.key === Qt.Key_Backtab) bar.setClipFilter(Clip.nextFilter(bar.clipFilter, -1))
+    else if (event.key === Qt.Key_Tab) bar.setClipFilter(Clip.nextFilter(bar.clipFilter, 1))
+    else if (event.key === Qt.Key_PageDown) bar.scrollPreview(1)
+    else if (event.key === Qt.Key_PageUp) bar.scrollPreview(-1)
+    else return false
+    return true
+  }
 
   // Paste goes through wl-paste instead of Qt's own, which reads the whole
   // clipboard on the shell's thread however big it is: an app offering an
@@ -92,6 +109,8 @@ Item {
       var bar = field.bar
       if (event.matches(StandardKey.Paste)) {
         field.paste(false); event.accepted = true
+      } else if (bar.clipMode && field.clipKey(event)) {
+        event.accepted = true
       } else if (event.key === Qt.Key_Escape) {
         if (bar.inHelpTopic) bar.helpBack()
         else if (textInput.text) textInput.text = ""
