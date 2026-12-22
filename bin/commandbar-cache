@@ -18,9 +18,7 @@ Usage: commandbar-cache read <name>    prints the file ("" if it's missing)
 
 import errno
 import fcntl
-import json
 import os
-import secrets
 import stat
 import sys
 
@@ -86,6 +84,7 @@ def write_file(dirfd, name, data):
     if len(data) > LIMITS[name]:
         raise Unsafe("refusing to write more than %d bytes to %s" % (LIMITS[name], name))
     if name.endswith(".json"):
+        import json   # only here: loading it takes longer than a read does
         try:
             json.loads(data.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
@@ -95,7 +94,7 @@ def write_file(dirfd, name, data):
     except FileNotFoundError:
         pass
 
-    tmp = ".%s.%s.tmp" % (name, secrets.token_hex(8))
+    tmp = ".%s.%s.tmp" % (name, os.urandom(8).hex())
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dirfd)
     try:
         os.fchmod(fd, 0o600)

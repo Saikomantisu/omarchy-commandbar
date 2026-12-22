@@ -24,6 +24,12 @@ function isMode(query, ctx) {
   return !!(ctx && ctx.bookmarksOn && (ctx.keywords || []).indexOf("b") === -1 && MODE.test(query))
 }
 
+// Whether the character before `i` ends a word, so `i` starts one.
+function wordStart(hay, i) {
+  var c = i === 0 ? 0 : hay.charCodeAt(i - 1)
+  return !((c >= 97 && c <= 122) || (c >= 48 && c <= 57))   // a-z, 0-9
+}
+
 // Score `needle` as an in-order subsequence of `hay` (both lower case);
 // 0 when it isn't one.
 function fuzzy(needle, hay) {
@@ -32,18 +38,15 @@ function fuzzy(needle, hay) {
   if (n > h) return 0
   var direct = hay.indexOf(needle)
   if (direct !== -1) {
-    var start = direct === 0 || /[^a-z0-9]/.test(hay[direct - 1])
-    return 100 + (start ? 40 : 0) + (direct === 0 ? 20 : 0) - Math.min(direct, 30) * 0.3 + n * 2
+    return 100 + (wordStart(hay, direct) ? 40 : 0) + (direct === 0 ? 20 : 0) - Math.min(direct, 30) * 0.3 + n * 2
   }
   var score = 0, run = 0, j = 0, first = -1, prev = -2
   for (var i = 0; i < n; i++) {
-    var c = needle[i]
-    while (j < h && hay[j] !== c) j++
-    if (j >= h) return 0
+    j = hay.indexOf(needle[i], j)
+    if (j === -1) return 0
     if (first < 0) first = j
-    var boundary = j === 0 || /[^a-z0-9]/.test(hay[j - 1])
     run = j === prev + 1 ? run + 1 : 0
-    score += 1 + (boundary ? 6 : 0) + run * 3
+    score += 1 + (wordStart(hay, j) ? 6 : 0) + run * 3
     prev = j
     j++
   }
@@ -55,15 +58,25 @@ function shortUrl(url) {
   return String(url).replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "")
 }
 
-// Best score for one bookmark, 0 when a query word matches nowhere.
-function rank(b, words) {
-  var title = String(b.title || "").toLowerCase()
-  var url = shortUrl(b.url).toLowerCase()
-  var folder = String(b.folder || "").toLowerCase()
+// The lower-case text every bookmark is matched on, worked out once per list
+// rather than on every key. services/Bookmarks.qml never edits its list, it
+// puts a new one in its place, so a different list is what starts this over.
+var known = { list: null, texts: [] }
+function textsOf(list) {
+  if (known.list !== list) {
+    known = { list: list, texts: list.map(function(b) {
+      return { title: String(b.title || "").toLowerCase(), url: shortUrl(b.url).toLowerCase(), folder: String(b.folder || "").toLowerCase() }
+    }) }
+  }
+  return known.texts
+}
+
+// Best score for one bookmark's texts, 0 when a query word matches nowhere.
+function rank(text, words) {
   var total = 0
   for (var i = 0; i < words.length; i++) {
     var w = words[i]
-    var best = Math.max(fuzzy(w, title), fuzzy(w, url) * 0.8, fuzzy(w, folder) * 0.5)
+    var best = Math.max(fuzzy(w, text.title), fuzzy(w, text.url) * 0.8, fuzzy(w, text.folder) * 0.5)
     if (best <= 0) return 0
     total += best
   }
@@ -72,9 +85,10 @@ function rank(b, words) {
 
 function search(q, list, limit) {
   var words = q.toLowerCase().split(/\s+/).filter(function(w) { return w })
+  var texts = words.length ? textsOf(list) : []
   var hits = []
   for (var i = 0; i < list.length; i++) {
-    var r = words.length ? rank(list[i], words) : 1
+    var r = words.length ? rank(texts[i], words) : 1
     if (r > 0) hits.push({ b: list[i], r: r, i: i })
   }
   hits.sort(function(x, y) { return y.r - x.r || x.i - y.i })

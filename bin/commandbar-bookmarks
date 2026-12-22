@@ -29,18 +29,15 @@ Output: {"browser": "<desktop id>", "name": "Brave", "bookmarks":
 Only http(s) bookmarks are listed, each address once.
 """
 
+# Slower modules are imported where they are used: most runs only print the cache.
 import contextlib
 import fcntl
 import json
 import os
+import re
 import shlex
-import shutil
-import sqlite3
-import subprocess
 import sys
-import tempfile
 import time
-from configparser import ConfigParser
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 
@@ -98,11 +95,18 @@ FIREFOX = {
 }
 
 
+def scalar(text):
+    """Halves of surrogate pairs (half an emoji), which UTF-8 can't hold,
+    become U+FFFD. JSON can spell them, so a Bookmarks file can have them."""
+    return re.sub("[\ud800-\udfff]", "\ufffd", str(text))
+
+
 def trim(text):
-    return str(text)[:TEXT_MAX]
+    return scalar(str(text)[:TEXT_MAX])
 
 
 def default_browser():
+    import subprocess
     for cmd in (["omarchy-cmd-default-browser"], ["xdg-settings", "get", "default-web-browser"]):
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout.strip()
@@ -226,6 +230,7 @@ def chromium_bookmarks(root):
 
 
 def firefox_profiles(root):
+    from configparser import ConfigParser
     ini = ConfigParser(interpolation=None)
     try:
         ini.read_string(read_capped(os.path.join(root, "profiles.ini"), INI_MAX))
@@ -247,6 +252,7 @@ def firefox_profiles(root):
 
 def sweep_copies():
     """Remove places.sqlite copies left behind by a run that was killed."""
+    import shutil
     try:
         names = os.listdir(CACHE)
     except OSError:
@@ -281,6 +287,9 @@ def copy_places(db, folder):
 
 def firefox_bookmarks(root):
     """Yields bookmarks one at a time, so read() can stop early."""
+    import shutil
+    import sqlite3
+    import tempfile
     sweep_copies()
     folders = {"menu": "Bookmarks Menu", "toolbar": "", "unfiled": "Other Bookmarks", "mobile": "Mobile Bookmarks"}
     for label, prof in firefox_profiles(root):
@@ -378,7 +387,7 @@ def read(kind, root):
     out, seen, size = [], set(), 0
     with contextlib.closing(chromium_bookmarks(root) if kind == "chromium" else firefox_bookmarks(root)) as raw:
         for b in raw:
-            url = str(b["url"])
+            url = b["url"] = scalar(b["url"])
             if not url.lower().startswith(("http://", "https://")) or url in seen or len(url) > URL_MAX:
                 continue
             for field in ("title", "folder", "profile"):
@@ -422,8 +431,8 @@ def main():
     except Exception:
         result = {"browser": desktop_id, "name": "", "bookmarks": []}
     try:
-        json.dump(result, sys.stdout, ensure_ascii=False)
-        sys.stdout.flush()
+        sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode("utf-8", "replace"))
+        sys.stdout.buffer.flush()
     except (BrokenPipeError, OSError):
         pass
 
