@@ -9,6 +9,7 @@ const rates = { rates: { USD: 1, LKR: 300.5, EUR: 0.9, INR: 83.2, GBP: 0.78, JPY
 const zones = { "Asia/Colombo": { offset: 330, abbr: "+0530" }, "UTC": { offset: 0, abbr: "UTC" }, "America/New_York": { offset: -240, abbr: "EDT" }, "Europe/London": { offset: 60, abbr: "BST" }, "America/Los_Angeles": { offset: -420, abbr: "PDT" }, "Asia/Tokyo": { offset: 540, abbr: "JST" } }
 const now = () => new Date(2026, 8, 23, 14, 0)   // 23 Sep 2026 14:00 local
 let fails = 0
+let CLIP_TIMINGS = {}
 const emojis = JSON.parse(require("fs").readFileSync("/usr/share/omarchy/shell/plugins/emojis/emojis.json", "utf8"))
 const processes = [
   { pid: 101, rss: 400000, cpu: 12.5, name: "chrome", args: "/opt/google/chrome/chrome" },
@@ -194,8 +195,8 @@ expect("g foo bar", "Search Google: foo bar")
 
 // help: topics, a topic's examples with live answers, search, and quiet previews
 { const top = q("?"), titles = top.map(r => r.title).join("|")
-  const ok = titles === "Open an app|Switch window|Files|Calculator|Units|Currency|Time zones|Dates|Emoji and symbols|Kill a process|Generate and encode|Web address|Open a bookmark|Ask your agent|Keywords"
-    && top.every(r => r.help && !r.run && !r.copy && r.actionLabel === "Open") && top[3].complete === "?calc" && !top[0].section
+  const ok = titles === "Open an app|Switch window|Files|Clipboard history|Calculator|Units|Currency|Time zones|Dates|Emoji and symbols|Kill a process|Generate and encode|Web address|Open a bookmark|Ask your agent|Keywords"
+    && top.every(r => r.help && !r.run && !r.copy && r.actionLabel === "Open") && top[4].complete === "?calc" && !top[0].section
   console.log((ok ? "ok  " : "FAIL") + "  \"?\" → " + titles); if (!ok) fails++ }
 { const u = q("?units"), sub = u.map(r => r.title + " " + r.subtitle)
   const ok = u[0].section === "Units" && u[0].title === "5 km to mi" && u[0].subtitle === "→ 3.1069 mi" && u[0].complete === "5 km to mi" && u[0].select
@@ -680,5 +681,178 @@ c.commit()`, prof + "/places.sqlite"])
   check("an unusable cache folder still lists bookmarks", (r => r.status === 0 && JSON.parse(r.stdout).bookmarks.length === 5)(run("brave-browser.desktop")))
   check("nothing written to the plugin folder", !fs.existsSync(P + "bin/__pycache__"))
   fs.rmSync(home, { recursive: true, force: true }) }
+
+
+// ---------------------------------------------------------------- clipboard history
+// lib/Clip.js and providers/clipboard.js, against entries shaped like the helper's.
+{ const Clip = load(P + "lib/Clip.js")
+  const check = (name, ok, extra) => { console.log((ok ? "ok  " : "FAIL") + "  clipboard: " + name + (extra ? " → " + extra : "")); if (!ok) fails++ }
+  const t = (i, text, more) => Object.assign({ i, key: "k" + i, type: "text", text, length: text.length, lines: text.split("\n").length }, more || {})
+  const data = { stamp: "s", available: true, problem: "", pins: [t(-1, "ssh rav@host -p 2222", { key: "kpin" })], entries: [
+    t(0, "Thanks for the PR, two small things"), t(1, "#E6A347"), t(2, "https://github.com/Saikomantisu/omarchy-commandbar/pull/4"),
+    t(3, "file:///home/u/Documents/invoice.pdf", { type: "file", paths: ["/home/u/Documents/invoice.pdf"] }),
+    t(4, '{"id":12345678901234567890,"tags":["a"]}'), t(5, "rgb(30, 30, 46)"), t(6, "mailto:hello@example.com?attach=/etc/passwd"),
+    { i: 7, key: "k7", type: "image", mime: "image/png", path: "/s/clipboard-images/x.png", width: 640, height: 360, bytes: 213000 },
+    t(8, "ssh rav@host -p 2222", { key: "kpin" }), t(9, "x".repeat(2000), { length: 9000, lines: 1 }), t(10, "invoice for december, deploy notes")] }
+  const entries = Clip.build(data, null)
+  const by = i => entries.find(e => e.i === i)
+  check("kinds", [0, 1, 2, 3, 4, 5, 6, 7, 9].map(i => by(i).kind).join() === "text,colour,link,file,code,colour,text,image,text", [0, 1, 2, 3, 4, 5, 6, 7, 9].map(i => by(i).kind).join())
+  check("pins come first, and a pinned entry is listed once", entries[0].pinned && entries[0].key === "kpin" && entries.filter(e => e.key === "kpin").length === 1)
+  check("rows say what each is", by(1).subtitle === "Colour · rgb(230, 163, 71)" && by(2).subtitle === "Link · github.com" && by(7).title === "Image, 640 × 360" && by(5).subtitle === "Colour · #1e1e2e")
+  check("details", JSON.stringify(Clip.details(by(1)).map(d => d.value)) === '["Colour","#e6a347","rgb(230, 163, 71)","hsl(35, 76%, 59%)"]', Clip.details(by(1)).map(d => d.value).join(" | "))
+  check("second actions", Clip.secondary(by(2)).label === "Open" && Clip.secondary(by(1)).label === "Copy as RGB" && Clip.otherColourFormat(by(1)) === "rgb(230, 163, 71)"
+    && Clip.otherColourFormat(by(5)) === "#1e1e2e" && Clip.secondary(by(3)).label === "Show in folder" && Clip.secondary(by(4)).id === "tidy" && Clip.secondary(by(0)) === null)
+  check("a long entry asks for its preview, a short one doesn't", Clip.needsPreview(by(9)) && !Clip.needsPreview(by(0)) && Clip.needsPreview(by(4)) && !Clip.needsPreview(by(7)))
+  check("Tab and Shift+Tab go through the kinds", Clip.nextFilter("all", 1) === "text" && Clip.nextFilter("all", -1) === "image" && Clip.nextFilter("image", 1) === "all")
+  // What can't be shown: control characters, escapes and every character that reorders or hides text.
+  const nasty = "a\u001b[31mb\u202ec\u2066d\u200be\u2028f\ufeffg\u0000h\u0085i\udb40\udc41j\r\nk"
+  check("control, escape and bidi characters are taken out", Clip.clean(nasty) === "a[31mbcdefghij\nk", JSON.stringify(Clip.clean(nasty)))
+  check("links: only plain http(s) and mailto", ["https://github.com/x", "http://localhost:3000/a?b=1", "mailto:a@b.co"].every(Clip.safeLink)
+    && !["javascript:alert(1)", "file:///etc/passwd", "https://github.com@evil.example/", "mailto:a@b.co?attach=/etc/passwd", "https://a b.com", "https://x.com/\"onmouseover", "data:text/html,x", "https://x.com/\nmore"].some(Clip.safeLink))
+  check("colours", Clip.parseColour("#fff").r === 255 && Clip.parseColour("hsl(120 100% 50%)").g === 255 && !Clip.parseColour("#ggg") && !Clip.parseColour("rgb(1,2)"))
+  const before = Clip.build(data, null), again = Clip.build(data, before)
+  check("a reread reuses what was worked out", again[3] === before[3] && again.length === before.length)
+
+  const cfg = Engine.deepMerge(config, {})
+  const svc = (extra) => Object.assign({ rates, zones, now, emojis, apps, launches, clipboard: { loaded: true, available: true, problem: "", entries } }, extra || {})
+  const run = (query, extra, c) => Engine.run(query, c || cfg, svc(extra))
+  const all = run("v ")
+  check("\"v \" lists every entry, pins first", all.length === entries.length && all[0].section === "Pinned" && all[1].section === "Recent" && all.every(r => r.clip && r.actionLabel === "Paste"))
+  check("\"v \" is the Clipboard mode", (Engine.mode("v x", cfg) || {}).id === "clipboard" && Engine.mode("vim", cfg) === null)
+  check("words in any order", run("v december invoice").map(r => r.clip.i).join() === "10")
+  check("a kind filter", run("v ", { clipFilter: "colour" }).map(r => r.clip.i).join() === "1,5" && run("v invoice", { clipFilter: "file" }).map(r => r.clip.i).join() === "3")
+  check("nothing else answers in clipboard mode", run("v 2+2").length === 1 && run("v 2+2")[0].title.indexOf("Nothing in your clipboard") === 0 && run("v lock").every(r => r.provider === "clipboard"))
+  check("before the first read it says it's reading", Engine.run("v ", cfg, { clipboard: null })[0].title === "Reading your clipboard history…")
+  check("no Omarchy history says why", Engine.run("v ", cfg, { clipboard: { loaded: true, available: false, problem: "", entries: [] } })[0].title === "No clipboard history to show")
+  check("a few clear matches mix into normal search, under apps", (r => r.filter(x => x.provider === "clipboard").length === 1 && r.find(x => x.provider === "clipboard").score < 60)(run("december")))
+  check("at most three, never images, nothing for short words", run("ssh").filter(x => x.provider === "clipboard").length <= 3 && run("image").every(x => x.provider !== "clipboard") && run("de").every(x => x.provider !== "clipboard"))
+  check("no clip rows inside other modes", run("kill invoice").every(x => x.provider !== "clipboard") && run(":invoice").every(x => x.provider !== "clipboard") && run("g invoice").every(x => x.provider !== "clipboard"))
+  check("inGlobalSearch: false keeps them to \"v \"", run("december", null, Engine.deepMerge(cfg, { clipboard: { inGlobalSearch: false } })).every(x => x.provider !== "clipboard")
+    && run("v december", null, Engine.deepMerge(cfg, { clipboard: { inGlobalSearch: false } })).length === 1)
+  const mine = Engine.deepMerge(cfg, { commands: cfg.commands.concat([{ keyword: "v", title: "Mine", open: "https://example.com/?q={q}" }]) })
+  check("your own \"v\" keyword wins", run("v x", null, mine)[0].title === "Mine: x" && run("v x", null, mine).every(r => r.provider !== "clipboard") && Engine.mode("v x", mine).label === "Mine")
+  const off = Engine.deepMerge(cfg, { providers: cfg.providers.filter(p => p !== "clipboard") })
+  check("with the feature off, \"v …\" is no mode and lists no clips", Engine.mode("v x", off) === null && run("v ", null, off).every(r => r.provider !== "clipboard"))
+  check("found by name", run("clip").some(r => r.title === "Clipboard history" && r.complete === "v "))
+  // Timing: what the bar does on each key, with 500 entries.
+  const many = { stamp: "s", available: true, pins: [], entries: [] }
+  const W = "invoice deploy github window colour theme shell kernel report meeting table river stone apple market query build".split(" ")
+  for (let i = 0; i < 500; i++) many.entries.push(i % 7 === 0 ? t(i, "#" + (i * 2654435761 % 16777216).toString(16).padStart(6, "0"))
+    : t(i, Array.from({ length: 20 + i % 200 }, (_, j) => W[(i * 7 + j * 13) % W.length]).join(" ").slice(0, 2000), { length: 400 + i * 40 }))
+  const time = fn => { const n = 50, s = process.hrtime.bigint(); for (let k = 0; k < n; k++) fn(); return Number(process.hrtime.bigint() - s) / 1e6 / n }
+  const built = Clip.build(many, null), msBuild = time(() => Clip.build(many, null)), msRebuild = time(() => Clip.build(many, built))
+  const c500 = { loaded: true, available: true, entries: built }
+  const q500 = (q, f) => () => Engine.run(q, cfg, { rates, zones, now, emojis, apps, launches, clipboard: c500, clipFilter: f || "all" })
+  const ms = { open: time(q500("v ")), filter: time(q500("v report riv")), kind: time(q500("v ", "colour")), mixed: time(q500("report")) }
+  CLIP_TIMINGS = { build: msBuild, rebuild: msRebuild, ...ms }
+  check("500 entries: building " + msBuild.toFixed(2) + " ms, rereading " + msRebuild.toFixed(2) + " ms, \"v \" " + ms.open.toFixed(2) + " ms, \"v report riv\" " + ms.filter.toFixed(2)
+    + " ms, a kind " + ms.kind.toFixed(2) + " ms, mixed search " + ms.mixed.toFixed(2) + " ms (target 50 ms)", Object.values(ms).every(v => v < 50) && msBuild < 50) }
+
+// bin/commandbar-clipboard, run against a throwaway HOME with stand-ins for wl-copy, hyprctl and xdg-open.
+{ const fs = require("fs"), os = require("os"), crypto = require("crypto"), zlib = require("zlib"), { spawnSync } = require("child_process")
+  const home = fs.mkdtempSync(os.tmpdir() + "/commandbar-clip-"), stubs = home + "/stubs", state = home + "/.local/state/omarchy", imgs = state + "/clipboard-images"
+  fs.mkdirSync(imgs, { recursive: true }); fs.mkdirSync(stubs)
+  const history = state + "/clipboard-history.json"
+  // Each stand-in records its arguments and what it got on stdin.
+  for (const name of ["wl-copy", "hyprctl", "xdg-open"])
+    fs.writeFileSync(stubs + "/" + name, "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$STUBS/" + name + ".args\"\ncat > \"$STUBS/" + name + ".in\"\n" + (name === "hyprctl" ? "echo ok\n" : ""), { mode: 0o755 })
+  const env = Object.assign({}, process.env, { HOME: home, XDG_STATE_HOME: "", PATH: stubs + ":" + process.env.PATH, STUBS: stubs })
+  const helper = (args, input) => spawnSync("python3", ["-I", P + "bin/commandbar-clipboard"].concat(args), { input: input === undefined ? "" : input, env, maxBuffer: 64 << 20 })
+  const list = stamp => { const r = helper(["list"].concat(stamp ? [stamp] : [])); return r.status === 0 ? JSON.parse(r.stdout) : { failed: r.status, err: r.stderr.toString() } }
+  const act = (action, req) => { for (const f of fs.readdirSync(stubs)) if (/\.(args|in)$/.test(f)) fs.rmSync(stubs + "/" + f); return helper([action], JSON.stringify(req)) }
+  const got = name => fs.existsSync(stubs + "/" + name) ? fs.readFileSync(stubs + "/" + name, "utf8") : null
+  const check = (name, ok, extra) => { console.log((ok ? "ok  " : "FAIL") + "  clipboard helper: " + name + (extra ? " → " + extra : "")); if (!ok) fails++ }
+  const png = (w, h) => {
+    const chunk = (type, body) => { const b = Buffer.concat([Buffer.from(type), body]), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(body.length); crc.writeUInt32BE(zlib.crc32(b) >>> 0); return Buffer.concat([len, b, crc]) }
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w); ihdr.writeUInt32BE(h, 4); ihdr.set([8, 2, 0, 0, 0], 8)
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(Buffer.alloc((w * 3 + 1) * h))), chunk("IEND", Buffer.alloc(0))])
+  }
+  const image = (bytes, ext) => { const p = imgs + "/" + crypto.createHash("sha256").update(bytes).digest("hex") + "." + (ext || "png"); fs.writeFileSync(p, bytes); return p }
+  const good = image(png(64, 32)), huge = image(png(20000, 20000)), svg = image(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>x</script></svg>'))
+  fs.writeFileSync(home + "/outside.png", png(8, 8))
+  const evil = "it's $(touch " + home + "/pwned); `touch " + home + "/pwned2` && rm -rf ~ \u202eexe.gnp"
+  const entries = [{ type: "text", text: evil }, { type: "text", text: "https://example.com/a?b=1" }, { type: "text", text: "mailto:a@b.co?attach=/etc/passwd" },
+    { type: "text", text: "file://" + home + "/Docs/a%20b.pdf\nfile:///etc/../etc/passwd" }, { type: "text", text: '{"n":12345678901234567890,"f":1.10,"s":"a,b:{c}"}' },
+    { type: "image", mime: "image/png", path: good }, { type: "image", mime: "image/png", path: huge }, { type: "image", mime: "image/png", path: svg },
+    { type: "image", mime: "image/png", path: home + "/outside.png" }, { type: "image", mime: "image/png", path: imgs + "/../../outside.png" },
+    { type: "text", text: "[".repeat(150) + "]".repeat(150) }, { type: "text", text: "x".repeat(100000) }, 42, null, { type: "text", text: "   " }]
+  fs.writeFileSync(history, JSON.stringify(entries), { mode: 0o600 }); fs.mkdirSync(home + "/Docs")
+  const l = list(), byI = i => l.entries.find(e => e.i === i)
+  check("lists every usable entry, nothing else", l.available && l.entries.map(e => e.i).join() === "0,1,2,3,4,5,6,7,8,9,10,11", l.entries.map(e => e.i).join())
+  check("counts hidden characters and takes them out", byI(0).hidden === 1 && byI(0).text.indexOf("\u202e") === -1)
+  check("file lines are read as files", byI(3).type === "file" && byI(3).paths[0] === home + "/Docs/a b.pdf")
+  check("the list holds only the start of a long entry", byI(11).text.length === 2000 && byI(11).length === 100000)
+  check("an image in Omarchy's folder is shown, with its size", byI(5).path === good && byI(5).width === 64 && byI(5).height === 32)
+  check("an image over the pixel cap isn't decoded", byI(6).path === "" && byI(6).width === 20000)
+  check("an SVG named .png isn't handed to Qt", byI(7).path === "")
+  check("an image outside Omarchy's folder is refused, even through ..", byI(8).path === "" && byI(9).path === "")
+  check("an unchanged history isn't read again", list(l.stamp).unchanged === true)
+  check("no key or text in the arguments of anything run", !fs.readdirSync(stubs).some(f => f.endsWith(".args") && /k[0-9a-f]{19}|pwned/.test(got(f))))
+
+  let r = act("paste", { key: byI(0).key, i: 0 })
+  check("paste: the whole text reaches wl-copy on stdin, then Hyprland pastes", r.status === 0 && got("wl-copy.in") === evil && got("wl-copy.args") === "--type\ntext/plain;charset=utf-8\n" && got("hyprctl.args") === "dispatch\no.universal_paste\n", r.stderr.toString())
+  check("nothing in the text ran", !fs.existsSync(home + "/pwned") && !fs.existsSync(home + "/pwned2"))
+  r = act("copy", { key: byI(11).key, i: 11 })
+  check("copy gives the whole entry, not the list's start", r.status === 0 && got("wl-copy.in").length === 100000 && got("hyprctl.args") === null)
+  r = act("copy", { key: byI(5).key, i: 5 })
+  check("an image is copied as an image", r.status === 0 && got("wl-copy.args") === "--type\nimage/png\n" && Buffer.from(got("wl-copy.in"), "latin1").length > 0)
+  r = act("open", { key: byI(1).key, i: 1 })
+  check("a link opens", r.status === 0 && got("xdg-open.args") === "https://example.com/a?b=1\n")
+  r = act("open", { key: byI(2).key, i: 2 })
+  check("a mailto: with a query doesn't (CVE-2020-27748)", r.status === 3 && got("xdg-open.args") === null, r.stderr.toString().trim())
+  r = act("open", { key: byI(3).key, i: 3 })
+  check("a file isn't opened, only its folder", r.status === 0 && got("xdg-open.args") === home + "/Docs\n")
+  r = act("open", { key: byI(7).key, i: 7 })
+  check("an image that isn't one isn't opened", r.status === 3 && got("xdg-open.args") === null)
+  r = act("preview", { key: byI(4).key, i: 4 })
+  const pv = JSON.parse(r.stdout)
+  check("JSON is tidied without changing a value", pv.json && pv.text === '{\n  "n": 12345678901234567890,\n  "f": 1.10,\n  "s": "a,b:{c}"\n}', JSON.stringify(pv.text))
+  r = act("tidy", { key: byI(10).key, i: 10 })
+  check("deep JSON isn't tidied into megabytes", r.status === 3 && got("wl-copy.in") === null, r.stderr.toString().trim())
+  r = act("preview", { key: byI(11).key, i: 11 })
+  check("a preview is capped", JSON.parse(r.stdout).text.length === 8000 && JSON.parse(r.stdout).cut === true)
+  check("an entry that moved is still found by its key", act("copy", { key: byI(1).key, i: 0 }).status === 0 && got("wl-copy.in") === "https://example.com/a?b=1")
+  check("one that's gone isn't swapped for another", act("paste", { key: "0123456789abcdef0123", i: 1 }).status === 3 && got("wl-copy.in") === null)
+  check("bad requests are refused", ["", "{", "[]", '{"key":"x"}', '{"key":"../../etc"}'].every(x => helper(["paste"], x).status === 3) && helper(["paste", "0", "k"]).status === 2)
+  check("only a short colour can be copied as given text", act("copy", { text: "rgb(1, 2, 3)" }).status === 0 && got("wl-copy.in") === "rgb(1, 2, 3)"
+    && act("copy", { text: "x".repeat(100) }).status === 3 && act("copy", { text: "a\u001bb" }).status === 3)
+
+  // pins
+  check("pin", act("pin", { key: byI(0).key, i: 0 }).status === 0 && act("pin", { key: byI(1).key, i: 1 }).status === 0)
+  const pins = home + "/.cache/omarchy-commandbar/clipboard-pins.json"
+  const l2 = list()
+  check("pins are listed, newest first, in a private file", l2.pins.map(p => p.text).join("|") === "https://example.com/a?b=1|" + evil.replace("\u202e", "") && (fs.statSync(pins).mode & 0o777) === 0o600)
+  check("a pin outlives the history", (fs.writeFileSync(history, "[]"), list().pins.length === 2))
+  check("a pin pastes in full", act("paste", { key: l2.pins[1].key, pin: true }).status === 0 && got("wl-copy.in") === evil)
+  check("images can't be pinned", (fs.writeFileSync(history, JSON.stringify(entries)), act("pin", { key: byI(5).key, i: 5 }).status === 3))
+  check("unpin", act("unpin", { key: l2.pins[0].key, pin: true }).status === 0 && list().pins.length === 1)
+  check("at most 50 pins", (() => { fs.writeFileSync(history, JSON.stringify(Array.from({ length: 60 }, (_, i) => "pin " + i))); const e = list().entries
+    for (let i = 0; i < 49; i++) act("pin", { key: e[i].key, i }); return list().pins.length === 50 && act("pin", { key: e[55].key, i: 55 }).status === 3 })())
+  fs.rmSync(pins); fs.symlinkSync(home + "/outside.png", pins)
+  check("a symlinked pins file is refused, and nothing is written through it", act("pin", { key: list().entries[0].key, i: 0 }).status === 3 && fs.readFileSync(home + "/outside.png")[0] === 137)
+  fs.rmSync(pins)
+
+  // the history file itself
+  fs.writeFileSync(history, JSON.stringify(entries))
+  fs.renameSync(history, home + "/h.json"); fs.symlinkSync(home + "/h.json", history)
+  check("a symlinked history is refused", (r => r.available === false && /can't be opened/.test(r.problem))(list()))
+  fs.rmSync(history); fs.writeFileSync(history, "{oops"); check("a broken history says so", (r => r.available === false && r.problem !== "")(list()))
+  fs.writeFileSync(history, '{"a":1}'); check("so does one that isn't a list", list().available === false)
+  fs.rmSync(history); fs.writeFileSync(history, ""); fs.truncateSync(history, 48 * 1024 * 1024 + 1)
+  check("an oversized history isn't read", (r => r.available === false && /over 48 MB/.test(r.problem))(list()))
+  fs.rmSync(history)
+  check("no history at all", (r => r.available === false && r.problem === "" && r.entries.length === 0)(list()))
+  if (process.getuid && process.getuid() === 0) {
+    fs.writeFileSync(history, "[]"); fs.chownSync(history, 65534, 65534)
+    check("another user's history is refused", /isn't a regular file of yours/.test(list().problem))
+    fs.rmSync(history) }
+  fs.writeFileSync(history, JSON.stringify(Array.from({ length: 500 }, (_, i) => ({ type: "text", text: ("entry " + i + " ").repeat(i % 3 ? 20 : 6000) }))))
+  const t0 = process.hrtime.bigint(); for (let k = 0; k < 5; k++) list(); const msList = Number(process.hrtime.bigint() - t0) / 5e6
+  const st = list().stamp, t1 = process.hrtime.bigint(); for (let k = 0; k < 5; k++) list(st); const msSame = Number(process.hrtime.bigint() - t1) / 5e6
+  CLIP_TIMINGS.helperList = msList; CLIP_TIMINGS.helperUnchanged = msSame; CLIP_TIMINGS.historyMB = fs.statSync(history).size / 1048576
+  check("reading 500 entries (" + CLIP_TIMINGS.historyMB.toFixed(1) + " MB) takes " + msList.toFixed(0) + " ms, an unchanged one " + msSame.toFixed(0) + " ms, in the background", msList < 1000)
+  check("nothing written to the plugin folder", !fs.existsSync(P + "bin/__pycache__"))
+  fs.rmSync(home, { recursive: true, force: true }) }
+if (process.env.CLIP_TIMINGS) require("fs").writeFileSync(process.env.CLIP_TIMINGS, JSON.stringify(CLIP_TIMINGS, null, 1))
 
 console.log(fails ? fails + " FAILED" : "all passed"); process.exit(fails ? 1 : 0)
