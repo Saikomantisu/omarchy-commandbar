@@ -76,7 +76,7 @@ Deleting entries stays in Omarchy's own clipboard panel on Super + Ctrl + V. Pin
 
 Omarchy already has an emoji picker, a calculator and an agent picker, each on its own key. I wanted one key for all of that, plus currency, time zones, units, windows and killing processes. Command Bar is that key. It sits on Super + Period, leaves the menu on Super + Space alone and needs nothing Omarchy doesn't already ship.
 
-It isn't going anywhere. It has tests, and each release goes through the Omarchy marketplace's verification before it shows up there. There have been six releases since 1.0 on 24 September.
+It isn't going anywhere. It has tests, and each release goes through the Omarchy marketplace's verification before it shows up there. There have been eight releases since 1.0 on 24 September.
 
 If you'd rather replace the Omarchy menu itself, [Keystroke](https://github.com/evindor/keystroke) does that.
 
