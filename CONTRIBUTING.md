@@ -46,7 +46,7 @@ var provider = {
 }
 ```
 
-A result can include `run: { kind: "open" | "run", target }` to open or run something on Enter, `group` to list it under its own heading instead of the feature's name, and `fallback: true` to show it only when no other result does. `ctx.settings` is the provider's section of the config. `ctx` also has `rates`, `zones`, `localZone`, `emojis`, `processes`, `bookmarks`, `browserName`, `clipboard`, `clipFilter`, `files`, `folder`, `home`, `uuid`, `now()`, `format(n)` and `plain(n)`.
+A result can include `run: { kind: "open" | "run", target }` to open or run something on Enter, `group` to list it under its own heading instead of the feature's name, and `fallback: true` to show it only when no other result does. `ctx.settings` is the provider's section of the config. `ctx` also has `rates`, `zones`, `localZone`, `emojis`, `processes`, `bookmarks`, `browserName`, `clipboard`, `clipFilter`, `inMode`, `files`, `folder`, `home`, `uuid`, `now()`, `format(n)` and `plain(n)`.
 
 To enable it, import it in [`providers/index.js`](providers/index.js), add it to the list there, and add its `id` to `"providers"` in the config.
 

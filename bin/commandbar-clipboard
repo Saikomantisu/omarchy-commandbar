@@ -331,11 +331,15 @@ def summary(index, entry):
     hidden = len(UNSAFE.findall(text[:MAX_SCAN].replace("\r", "")))
     if hidden:
         out["hidden"] = hidden
-    if "file://" in text[:MAX_SCAN]:
+    # Files only when every line is one. With anything else in it, it's shown
+    # as the text it is, so what would be pasted is never hidden.
+    if text.lstrip()[:7] == "file://" and len(text) <= MAX_SCAN:
+        lines = [v for v in text.splitlines() if v.strip()]
         paths = file_paths(text)
-        if paths:
+        if paths and len(paths) == min(len(lines), MAX_PATHS) and all(v.strip().startswith("file://") for v in lines):
             out["type"] = "file"
             out["paths"] = [clean(p) for p in paths]
+            out["files"] = len(lines)
     return out
 
 

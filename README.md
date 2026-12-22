@@ -59,7 +59,7 @@ Type `?` in the bar for help and examples for every feature.
 
 ### Clipboard history
 
-`v` and a space opens Omarchy's own clipboard history in a wider view, with the selected entry previewed beside the list. Words match in any order across all of it, and clear matches also show up in normal search.
+`v` and a space opens Omarchy's own clipboard history in a wider view, with the selected entry previewed beside the list. Words match in any order in the first 2,000 characters of every entry, and clear matches also show up in normal search.
 
 | Key | What it does |
 |-----|--------------|
@@ -68,6 +68,7 @@ Type `?` in the bar for help and examples for every feature.
 | Alt + Enter | Open a link, show a file in its folder, copy a colour as RGB or hex, or copy JSON tidied |
 | Alt + P | Pin or unpin, so it stays after Omarchy drops it |
 | Tab, Shift + Tab | Show only text, links, colours, code, files or images |
+| Page Down, Page Up | Scroll the preview |
 
 Deleting entries stays in Omarchy's own clipboard panel on Super + Ctrl + V. Pins can be up to 32,000 characters, and you can keep 50.
 
@@ -101,7 +102,7 @@ To keep bookmarks out of normal search and show them only after `b `, set `"book
 - File search and browsing run `fd` only while files are on screen. They read file names, not their contents. Searching by name covers your home folder and leaves out hidden files; browsing lists the folder you type.
 - A typed web address opens only when you press Enter, and only `http` and `https` addresses open.
 - Bookmarks come from your default browser's profile folder, and only `http` and `https` ones are listed. The list is kept in `~/.cache/omarchy-commandbar/bookmarks.json` and read again only when the browser's bookmark files change. Firefox-family bookmarks are read from a copy made in `~/.cache/omarchy-commandbar/` and removed straight after, even if reading it fails. At most 20,000 bookmarks are listed, and a profile is left out when its bookmark file is over 32 MB (256 MB for Firefox-family browsers, whose file also holds the history).
-- Clipboard history is read from Omarchy's own file and never changed. Nothing is recorded by the bar itself, so password manager copies, which Omarchy skips, never show up. Clips are shown as plain text with control and hidden characters taken out, and the preview says when an entry holds hidden characters. A clip is pasted only through `wl-copy`'s input, never a command line. Links open only when they are plain `http`, `https` or `mailto` addresses, a copied file is never opened or run, only its folder is shown, and images are previewed only from Omarchy's own image folder. Pins are copies kept in `~/.cache/omarchy-commandbar/clipboard-pins.json`, readable only by you.
+- Clipboard history is read from Omarchy's own file and never changed. Nothing is recorded by the bar itself, and copies that a password manager marks as secret don't show up, because Omarchy skips them. Clips are shown as plain text with control and hidden characters taken out, and the preview says when an entry holds hidden characters. A clip is pasted only through `wl-copy`'s input, never a command line. Links open only when they are plain `http`, `https` or `mailto` addresses, a copied file is never opened or run, only its folder is shown, and images are previewed only from Omarchy's own image folder. Pins are copies kept in `~/.cache/omarchy-commandbar/clipboard-pins.json`, readable only by you.
 - It writes only to `~/.cache/omarchy-commandbar/` and never changes your Hyprland or Omarchy config files.
 - Its hotkey is set in the running Hyprland and removed with the plugin.
 

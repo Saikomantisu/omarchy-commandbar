@@ -787,7 +787,10 @@ c.commit()`, prof + "/places.sqlite"])
   check("an SVG named .png isn't handed to Qt", byI(7).path === "")
   check("an image outside Omarchy's folder is refused, even through ..", byI(8).path === "" && byI(9).path === "")
   check("an unchanged history isn't read again", list(l.stamp).unchanged === true)
-  check("no key or text in the arguments of anything run", !fs.readdirSync(stubs).some(f => f.endsWith(".args") && /k[0-9a-f]{19}|pwned/.test(got(f))))
+  // What the bar runs: requests, which hold an entry's key, only ever go to stdin.
+  { const qml = fs.readFileSync(P + "services/Clipboard.qml", "utf8"), runs = qml.match(/(?:command(?: =|:)|execDetached\()\s*\[.*\]/g).map(x => x.slice(x.indexOf("[")))
+    check("no entry's key or text in the arguments the bar runs", JSON.stringify(runs) === JSON.stringify(['["python3", "-I", clipboard.helper, "list", clipboard.stamp]',
+      '["python3", "-I", clipboard.helper, "preview"]', '["python3", "-I", clipboard.helper, job.action]', '["notify-send", "-a", "Command Bar", "Clipboard", reason]']), runs.length + " commands") }
 
   let r = act("paste", { key: byI(0).key, i: 0 })
   check("paste: the whole text reaches wl-copy on stdin, then Hyprland pastes", r.status === 0 && got("wl-copy.in") === evil && got("wl-copy.args") === "--type\ntext/plain;charset=utf-8\n" && got("hyprctl.args") === "dispatch\no.universal_paste\n", r.stderr.toString())
@@ -795,7 +798,7 @@ c.commit()`, prof + "/places.sqlite"])
   r = act("copy", { key: byI(11).key, i: 11 })
   check("copy gives the whole entry, not the list's start", r.status === 0 && got("wl-copy.in").length === 100000 && got("hyprctl.args") === null)
   r = act("copy", { key: byI(5).key, i: 5 })
-  check("an image is copied as an image", r.status === 0 && got("wl-copy.args") === "--type\nimage/png\n" && Buffer.from(got("wl-copy.in"), "latin1").length > 0)
+  check("an image is copied as an image", r.status === 0 && got("wl-copy.args") === "--type\nimage/png\n" && fs.readFileSync(stubs + "/wl-copy.in").equals(fs.readFileSync(good)))
   r = act("open", { key: byI(1).key, i: 1 })
   check("a link opens", r.status === 0 && got("xdg-open.args") === "https://example.com/a?b=1\n")
   r = act("open", { key: byI(2).key, i: 2 })
@@ -816,6 +819,13 @@ c.commit()`, prof + "/places.sqlite"])
   check("bad requests are refused", ["", "{", "[]", '{"key":"x"}', '{"key":"../../etc"}'].every(x => helper(["paste"], x).status === 3) && helper(["paste", "0", "k"]).status === 2)
   check("only a short colour can be copied as given text", act("copy", { text: "rgb(1, 2, 3)" }).status === 0 && got("wl-copy.in") === "rgb(1, 2, 3)"
     && act("copy", { text: "x".repeat(100) }).status === 3 && act("copy", { text: "a\u001bb" }).status === 3)
+
+  { fs.writeFileSync(history, JSON.stringify([{ type: "text", text: "rm -rf ~\nfile:///home/u/a.pdf" }, { type: "text", text: "file:///home/u/a.pdf\nrm -rf ~" },
+      { type: "text", text: Array.from({ length: 25 }, (_, i) => "file:///home/u/" + i).join("\n") }]))
+    const m = list().entries, Clip = load(P + "lib/Clip.js")
+    check("a file line can't hide other text that would be pasted with it", m[0].type === "text" && m[1].type === "text" && m[1].text.includes("rm -rf ~"))
+    check("every copied file is counted, though only 20 are listed", m[2].paths.length === 20 && Clip.prepare(m[2]).title === "25 files")
+    fs.writeFileSync(history, JSON.stringify(entries)) }
 
   // pins
   check("pin", act("pin", { key: byI(0).key, i: 0 }).status === 0 && act("pin", { key: byI(1).key, i: 1 }).status === 0)
