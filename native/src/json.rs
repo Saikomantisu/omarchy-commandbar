@@ -219,7 +219,7 @@ impl<'a> Parser<'a> {
         let mut from = start;
         loop {
             let rest = &self.s[self.i..];
-            self.i += rest.iter().position(|b| *b == b'"' || *b == b'\\' || *b < 0x20).ok_or(Invalid)?;
+            self.i += crate::text::position(rest, |b| (b == b'"') | (b == b'\\') | (b < 0x20)).ok_or(Invalid)?;
             let plain = &self.s[from..self.i];
             match self.s[self.i] {
                 b'"' => {

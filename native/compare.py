@@ -15,7 +15,7 @@ rnd = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
 PY = lambda n: ["python3", "-I", os.path.join(HERE, "../bin/commandbar-" + n)]
 RS = lambda n: [os.path.join(HERE, "target/release/commandbar-" + n)]
 
-ODD = ["\u202e", "\u200b", "\ufeff", "\u2028", "\u0085", "\x1b[31m", "\x00", "\x1c", "\r", "\r\n", "\n", "\t", "\u00a0", "\u3000",
+ODD = ["\u202e", "\u2029", "\u061c", "\u2060", "\u200b", "\ufeff", "\u2028", "\u0085", "\x1b[31m", "\x00", "\x1c", "\r", "\r\n", "\n", "\t", "\u00a0", "\u3000",
        "é", "漢字", "🔥", "\U000e0041", "\ud83d", "\udc00", "\\", "\"", "'", "<", "%20", "%ff", "%C3%A9", "%zz", " ", "  "]
 LINKS = ["https://", "http://", "HTTPS://", "mailto:", "javascript:", "file://", "file://localhost/", "example.com", "a.b", "-", ".", "@", ":80", ":123456",
          ":", "/", "?", "#", "x", "a@b.co", "?attach=/etc/passwd", "/tmp", "/tmp/a%20b", "/..", "/./", "//"]

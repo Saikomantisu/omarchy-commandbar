@@ -7,20 +7,20 @@ import QtQuick
 // one at a time, in order.
 Item {
   id: cache
-  required property string helper
+  required property var helpers      // services/Helpers.qml
   property var queue: []
   property var done: null
   property var input: null
 
   function read(name, done) {
-    cache.queue.push({ command: ["python3", cache.helper, "read", name], input: null, done: done })
+    cache.queue.push({ args: ["read", name], input: null, done: done })
     if (!proc.running) cache.next()
   }
 
   // The content is piped straight to the helper's stdin, never put in its
   // arguments, so it can't be read from /proc/<pid>/cmdline.
   function write(name, text) {
-    cache.queue.push({ command: ["python3", cache.helper, "write", name], input: text, done: null })
+    cache.queue.push({ args: ["write", name], input: text, done: null })
     if (!proc.running) cache.next()
   }
 
@@ -29,7 +29,7 @@ Item {
     var next = cache.queue.shift()
     cache.done = next.done
     cache.input = next.input
-    proc.command = next.command
+    proc.command = cache.helpers.command("commandbar-cache").concat(next.args)
     proc.stdinEnabled = next.input !== null
     proc.running = true
   }

@@ -320,7 +320,8 @@ Item {
 
   // ---------------------------------------------------------------- services
 
-  CacheFiles { id: cacheFiles; helper: root.pluginDir + "/bin/commandbar-cache" }
+  Helpers { id: helperCommands; pluginDir: root.pluginDir }
+  CacheFiles { id: cacheFiles; helpers: helperCommands }
   HotkeyBinding { id: hotkey; config: root.config; ready: root.configsLoaded }
   Rates { id: rates; cache: cacheFiles; onUpdated: root.refresh() }
   Zones { id: zones; config: root.config; onUpdated: root.refresh() }
@@ -328,10 +329,10 @@ Item {
   Processes { id: processes; onUpdated: root.refresh() }
   Apps { id: apps; cache: cacheFiles; onUpdated: root.refresh() }
   Windows { id: windows; onUpdated: root.refresh() }
-  Bookmarks { id: bookmarks; helper: root.pluginDir + "/bin/commandbar-bookmarks"; config: root.config; onUpdated: root.refresh() }
+  Bookmarks { id: bookmarks; helpers: helperCommands; config: root.config; onUpdated: root.refresh() }
   Clipboard {
     id: clipboard
-    helper: root.pluginDir + "/bin/commandbar-clipboard"
+    helpers: helperCommands
     active: root.configsLoaded && Engine.providerOn(root.config, "clipboard")
     onUpdated: root.refreshClips()
   }

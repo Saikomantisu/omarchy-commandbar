@@ -14,7 +14,7 @@ import "../lib/Clip.js" as Clip
 // shows a notification with a clip in it.
 Item {
   id: clipboard
-  required property string helper
+  required property var helpers      // services/Helpers.qml
   property bool active: true
 
   // What the provider gets: { loaded, available, problem, entries }.
@@ -27,6 +27,8 @@ Item {
   property string wanted: ""       // key of the entry the preview is for
 
   signal updated()
+
+  function command(action) { return clipboard.helpers.command("commandbar-clipboard", ["-I"]).concat(action) }
 
   onActiveChanged: if (!clipboard.active) clipboard.clear()
 
@@ -51,7 +53,7 @@ Item {
   function refresh() {
     if (!clipboard.active) return
     if (lister.running) { clipboard.again = true; return }
-    lister.command = ["python3", "-I", clipboard.helper, "list", clipboard.stamp]
+    lister.command = clipboard.command("list").concat(clipboard.stamp)
     lister.running = true
   }
 
@@ -104,7 +106,7 @@ Item {
     id: previewer
     property string key: ""
     property string input: ""
-    command: ["python3", "-I", clipboard.helper, "preview"]
+    command: clipboard.command("preview")
     stdout: StdioCollector { id: previewOut; waitForEnd: true }
     onStarted: {
       previewer.write(previewer.input)
@@ -141,7 +143,7 @@ Item {
     if (!job) return
     actor.action = job.action
     actor.input = job.input
-    actor.command = ["python3", "-I", clipboard.helper, job.action]
+    actor.command = clipboard.command(job.action)
     actor.stdinEnabled = true
     actor.running = true
   }

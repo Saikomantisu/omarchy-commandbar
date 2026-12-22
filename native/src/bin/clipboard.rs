@@ -8,6 +8,7 @@
 //!
 //! Usage: commandbar-clipboard list [STAMP]
 //!        commandbar-clipboard preview|paste|copy|open|tidy|pin|unpin < request
+//!        commandbar-clipboard --version   how services/Helpers.qml sees that it runs
 
 use commandbar::cache::{self, uid, Dir, Lock};
 use commandbar::json::{self, Value};
@@ -114,10 +115,10 @@ fn read_history() -> Result<Option<Vec<u8>>> {
 /// Keeps `data` until the program ends, which it is about to: the entries
 /// borrow from it.
 fn keep(data: Vec<u8>) -> &'static [u8] {
-    match String::from_utf8_lossy(&data) {
-        Cow::Borrowed(_) => data.leak(),
-        Cow::Owned(fixed) => fixed.into_bytes().leak(),
+    if std::str::from_utf8(&data).is_ok() {
+        return data.leak();
     }
+    String::from_utf8_lossy(&data).into_owned().into_bytes().leak()
 }
 
 type Entry = Value<'static>;
@@ -382,8 +383,8 @@ fn summary(out: &mut Vec<u8>, index: i64, entry: &Entry) {
         return;
     }
     let scan = first(s, MAX_SCAN);
-    let hidden = points(scan).filter(|p| p.0 != 0x0d && is_unsafe(p.0)).count();
-    let paths = if text::contains(scan, b"file://") { file_paths(s) } else { Vec::new() };
+    let hidden = text::count_hidden(scan);
+    let paths = if text::has_file_link(scan) { file_paths(s) } else { Vec::new() };
     out.extend_from_slice(if paths.is_empty() { b"\"text\",\"text\":" } else { b"\"file\",\"text\":" });
     json::write_str(out, &clean(first(s, LIST_CHARS)));
     let lines = 1 + s.iter().filter(|b| **b == b'\n').count();
@@ -774,6 +775,7 @@ fn main() -> ExitCode {
     let args = commandbar::args();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = match args[..] {
+        ["--version"] => Ok(concat!(env!("CARGO_PKG_VERSION"), "\n").into()),
         ["list"] => Ok(list("")),
         ["list", stamp] => Ok(list(stamp)),
         [action @ ("preview" | "paste" | "copy" | "open" | "tidy" | "pin" | "unpin")] => request().and_then(|r| act(action, &r)),

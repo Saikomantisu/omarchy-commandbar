@@ -22,8 +22,8 @@ impl Iterator for Points<'_> {
         let b = *self.s.get(start)?;
         let (len, first) = match b {
             0..=0x7f => (1, b as u32),
-            0..=0xdf => (2, b as u32 & 0x1f),
-            0..=0xef => (3, b as u32 & 0x0f),
+            0x80..=0xdf => (2, b as u32 & 0x1f),
+            0xe0..=0xef => (3, b as u32 & 0x0f),
             _ => (4, b as u32 & 0x07),
         };
         let end = (start + len).min(self.s.len());
@@ -139,12 +139,37 @@ pub fn lines(s: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-pub fn contains(s: &[u8], needle: &[u8]) -> bool {
-    find(s, needle).is_some()
+/// Whether `s` has "file://" in it. Looks for the ":" first, which is rarer.
+pub fn has_file_link(s: &[u8]) -> bool {
+    let mut from = 0;
+    while let Some(n) = position(&s[from..], |b| b == b':') {
+        from += n + 1;
+        if s[..from].ends_with(b"file:") && s[from..].starts_with(b"//") {
+            return true;
+        }
+    }
+    false
 }
 
-pub fn find(s: &[u8], needle: &[u8]) -> Option<usize> {
-    s.windows(needle.len()).position(|w| w == needle)
+/// Where the first byte is that `hit` is true for. Checks 32 at a time, which
+/// the compiler turns into vector instructions; most of the bytes of a long
+/// clip are read by this.
+pub fn position(s: &[u8], hit: impl Fn(u8) -> bool) -> Option<usize> {
+    let blocks = s.chunks(32).position(|c| c.iter().fold(false, |any, b| any | hit(*b)))?;
+    s[blocks * 32..].iter().position(|b| hit(*b)).map(|n| blocks * 32 + n)
+}
+
+/// How many characters `is_unsafe`, not counting the "\r" of a line's end.
+pub fn count_hidden(s: &[u8]) -> usize {
+    let plain = |b: u8| (0x20..0x7f).contains(&b) || b == b'\n' || b == b'\t';
+    let (mut n, mut i) = (0, 0);
+    while let Some(skip) = position(&s[i..], |b| !plain(b)) {
+        i += skip;
+        let (c, _, len) = points(&s[i..]).next().unwrap_or((0x0d, 0, 1));
+        n += (c != 0x0d && is_unsafe(c)) as usize;
+        i += len;
+    }
+    n
 }
 
 /// Percent-decoding as Python's unquote() does it: each run of ASCII is
@@ -197,6 +222,16 @@ mod tests {
         assert_eq!(clean("a\u{1b}[31mb\u{202e}c\r\nd\re\u{e0041}".as_bytes()), b"a[31mbc\nd\ne");
         assert_eq!(scalar(b"a\xed\xa0\xbdb"), "a\u{fffd}b".as_bytes());
         assert_eq!(scalar("\u{d7ff}".as_bytes()), "\u{d7ff}".as_bytes());
+    }
+
+    #[test]
+    fn finds_and_counts() {
+        let long = "x".repeat(70);
+        assert!(has_file_link(format!("{long}: file:/ file:///a").as_bytes()));
+        assert!(!has_file_link(format!("{long}file:/ ://").as_bytes()));
+        assert_eq!(position(format!("{long}!{long}!").as_bytes(), |b| b == b'!'), Some(70));
+        assert_eq!(position(long.as_bytes(), |b| b == b'!'), None);
+        assert_eq!(count_hidden(format!("{long}\u{202e}é\r\n\u{1b}{long}\u{200b}").as_bytes()), 3);
     }
 
     #[test]

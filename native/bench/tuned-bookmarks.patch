@@ -1,0 +1,54 @@
+--- a/providers/bookmarks.js
++++ b/providers/bookmarks.js
+@@ -24,6 +24,8 @@
+   return !!(ctx && ctx.bookmarksOn && (ctx.keywords || []).indexOf("b") === -1 && MODE.test(query))
+ }
+ 
++function wordEnd(code) { return !((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) }
++
+ // Score `needle` as an in-order subsequence of `hay` (both lower case);
+ // 0 when it isn't one.
+ function fuzzy(needle, hay) {
+@@ -32,16 +34,16 @@
+   if (n > h) return 0
+   var direct = hay.indexOf(needle)
+   if (direct !== -1) {
+-    var start = direct === 0 || /[^a-z0-9]/.test(hay[direct - 1])
++    var start = direct === 0 || wordEnd(hay.charCodeAt(direct - 1))
+     return 100 + (start ? 40 : 0) + (direct === 0 ? 20 : 0) - Math.min(direct, 30) * 0.3 + n * 2
+   }
+   var score = 0, run = 0, j = 0, first = -1, prev = -2
+   for (var i = 0; i < n; i++) {
+     var c = needle[i]
+-    while (j < h && hay[j] !== c) j++
+-    if (j >= h) return 0
++    j = hay.indexOf(c, j)
++    if (j === -1) return 0
+     if (first < 0) first = j
+-    var boundary = j === 0 || /[^a-z0-9]/.test(hay[j - 1])
++    var boundary = j === 0 || wordEnd(hay.charCodeAt(j - 1))
+     run = j === prev + 1 ? run + 1 : 0
+     score += 1 + (boundary ? 6 : 0) + run * 3
+     prev = j
+@@ -57,13 +59,17 @@
+ 
+ // Best score for one bookmark, 0 when a query word matches nowhere.
+ function rank(b, words) {
+-  var title = String(b.title || "").toLowerCase()
+-  var url = shortUrl(b.url).toLowerCase()
+-  var folder = String(b.folder || "").toLowerCase()
++  // Worked out once per bookmark and kept on it, not on every key.
++  if (b.search === undefined)
++    b.search = [String(b.title || "").toLowerCase(), shortUrl(b.url).toLowerCase(), String(b.folder || "").toLowerCase()]
++  var title = b.search[0], url = b.search[1], folder = b.search[2]
+   var total = 0
+   for (var i = 0; i < words.length; i++) {
+     var w = words[i]
+-    var best = Math.max(fuzzy(w, title), fuzzy(w, url) * 0.8, fuzzy(w, folder) * 0.5)
++    var best = fuzzy(w, title), other = fuzzy(w, url) * 0.8
++    if (other > best) best = other
++    other = fuzzy(w, folder) * 0.5
++    if (other > best) best = other
+     if (best <= 0) return 0
+     total += best
+   }

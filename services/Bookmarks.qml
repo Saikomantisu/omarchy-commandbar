@@ -10,7 +10,7 @@ import QtQuick
 // prints something unexpected the list is empty and the bar carries on.
 Item {
   id: bookmarks
-  required property string helper
+  required property var helpers      // services/Helpers.qml
   property var config: ({})
   // Same as bookmarks.json's cap in bin/commandbar-cache. The helper stops well
   // before it, so a list is never cut short here.
@@ -25,8 +25,8 @@ Item {
     if (proc.running) return
     var settings = (bookmarks.config && bookmarks.config.bookmarks) || {}
     var browser = typeof settings.browser === "string" ? settings.browser : ""
-    proc.command = ["bash", "-c", "\"$1\" \"$2\" | head -c \"$3\"",
-      "_", bookmarks.helper, browser, String(bookmarks.maxBytes)]
+    proc.command = ["bash", "-c", "max=$1; shift; \"$@\" | head -c \"$max\"", "_", String(bookmarks.maxBytes)]
+      .concat(bookmarks.helpers.command("commandbar-bookmarks"), browser)
     proc.running = true
   }
 

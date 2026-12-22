@@ -1,0 +1,192 @@
+--- a/bin/commandbar-bookmarks
++++ b/bin/commandbar-bookmarks
+@@ -33,14 +33,8 @@
+ import fcntl
+ import json
+ import os
+-import shlex
+-import shutil
+-import sqlite3
+-import subprocess
+ import sys
+-import tempfile
+ import time
+-from configparser import ConfigParser
+ from importlib.machinery import SourceFileLoader
+ from importlib.util import module_from_spec, spec_from_loader
+ 
+@@ -103,6 +97,7 @@
+ 
+ 
+ def default_browser():
++    import subprocess
+     for cmd in (["omarchy-cmd-default-browser"], ["xdg-settings", "get", "default-web-browser"]):
+         try:
+             out = subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout.strip()
+@@ -132,6 +127,7 @@
+ def command_of(exec_line):
+     """The program an Exec= line runs, past "env" and VAR=value words:
+     "env FOO=1 brave-browser %U" → "brave-browser"."""
++    import shlex
+     try:
+         words = shlex.split(exec_line)
+     except ValueError:
+@@ -226,6 +222,7 @@
+ 
+ 
+ def firefox_profiles(root):
++    from configparser import ConfigParser
+     ini = ConfigParser(interpolation=None)
+     try:
+         ini.read_string(read_capped(os.path.join(root, "profiles.ini"), INI_MAX))
+@@ -247,6 +244,7 @@
+ 
+ def sweep_copies():
+     """Remove places.sqlite copies left behind by a run that was killed."""
++    import shutil
+     try:
+         names = os.listdir(CACHE)
+     except OSError:
+@@ -281,6 +279,7 @@
+ 
+ def firefox_bookmarks(root):
+     """Yields bookmarks one at a time, so read() can stop early."""
++    import shutil, sqlite3, tempfile
+     sweep_copies()
+     folders = {"menu": "Bookmarks Menu", "toolbar": "", "unfiled": "Other Bookmarks", "mobile": "Mobile Bookmarks"}
+     for label, prof in firefox_profiles(root):
+@@ -422,7 +421,7 @@
+     except Exception:
+         result = {"browser": desktop_id, "name": "", "bookmarks": []}
+     try:
+-        json.dump(result, sys.stdout, ensure_ascii=False)
++        sys.stdout.write(json.dumps(result, ensure_ascii=False))
+         sys.stdout.flush()
+     except (BrokenPipeError, OSError):
+         pass
+--- a/bin/commandbar-cache
++++ b/bin/commandbar-cache
+@@ -18,9 +18,7 @@
+ 
+ import errno
+ import fcntl
+-import json
+ import os
+-import secrets
+ import stat
+ import sys
+ 
+@@ -87,6 +85,7 @@
+     if len(data) > LIMITS[name]:
+         raise Unsafe("refusing to write more than %d bytes to %s" % (LIMITS[name], name))
+     if name.endswith(".json"):
++        import json   # only here: it takes longer to load than a read takes
+         try:
+             json.loads(data.decode("utf-8"))
+         except (UnicodeDecodeError, ValueError):
+@@ -96,7 +95,7 @@
+     except FileNotFoundError:
+         pass
+ 
+-    tmp = ".%s.%s.tmp" % (name, secrets.token_hex(8))
++    tmp = ".%s.%s.tmp" % (name, os.urandom(8).hex())
+     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dirfd)
+     try:
+         os.fchmod(fd, 0o600)
+--- a/bin/commandbar-clipboard
++++ b/bin/commandbar-clipboard
+@@ -29,23 +29,42 @@
+ guesses at a short one.
+ """
+ 
++import os
++import sys
++
++HOME = os.path.expanduser("~")
++HISTORY = os.path.join(HOME, ".local", "state", "omarchy", "clipboard-history.json")
++PINS = os.path.join(HOME, ".cache", "omarchy-commandbar", "clipboard-pins.json")
++
++
++def stamps():
++    """Changes whenever the history or the pins do."""
++    out = []
++    for path in (HISTORY, PINS):
++        try:
++            st = os.lstat(path)
++            out.append("%d:%d:%d" % (st.st_ino, st.st_size, st.st_mtime_ns))
++        except OSError:
++            out.append("-")
++    return "/".join(out)
++
++
++# Most opens of the bar end here, so it comes before the slower imports.
++if __name__ == "__main__" and sys.argv[1:2] == ["list"] and sys.argv[2:] == [stamps()]:
++    print('{"unchanged":true}', end="")
++    sys.exit(0)
++
+ import fcntl
+ import hashlib
+ import json
+-import os
+ import re
+ import stat
+ import struct
+-import subprocess
+-import sys
+ import time
+ 
+-HOME = os.path.expanduser("~")
+-HISTORY = os.path.join(HOME, ".local", "state", "omarchy", "clipboard-history.json")
+ STATE = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
+ IMAGES = os.path.join(STATE, "omarchy", "clipboard-images")
+ PINS_NAME = "clipboard-pins.json"
+-PINS = os.path.join(HOME, ".cache", "omarchy-commandbar", PINS_NAME)
+ 
+ MAX_HISTORY_BYTES = 48 * 1024 * 1024   # the file is read whole; past this it is left alone
+ MAX_ENTRIES = 500                       # what Omarchy keeps
+@@ -81,21 +100,6 @@
+ 
+ # ---------------------------------------------------------------- reading
+ 
+-def stamp_of(st):
+-    return "%d:%d:%d" % (st.st_ino, st.st_size, st.st_mtime_ns)
+-
+-
+-def stamps():
+-    """Changes whenever the history or the pins do."""
+-    out = []
+-    for path in (HISTORY, PINS):
+-        try:
+-            out.append(stamp_of(os.lstat(path)))
+-        except OSError:
+-            out.append("-")
+-    return "/".join(out)
+-
+-
+ def read_history():
+     """The history file's bytes, or None when there is none. Refuses a
+     symlink, another user's file or one over the size cap."""
+@@ -390,6 +394,7 @@
+ 
+ 
+ def to_clipboard(data, mime):
++    import subprocess
+     # wl-copy reads the clip on stdin, then serves it in the background. Its
+     # output goes nowhere, so the background copy can't hold our pipes open.
+     try:
+@@ -406,6 +411,7 @@
+     Ctrl+V, or Ctrl+Shift+V in a terminal. Setups without it get Shift+Insert.
+     The next form is tried only when Hyprland says it didn't know the one
+     before, so nothing is pasted twice."""
++    import subprocess
+     time.sleep(0.15)   # the bar has to give the keyboard back first
+     for command in (["o.universal_paste"],
+                     ['hl.dsp.send_shortcut({ mods = "SHIFT", key = "Insert" })'],
+@@ -483,6 +489,7 @@
+ 
+ 
+ def detach(argv):
++    import subprocess
+     try:
+         subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
