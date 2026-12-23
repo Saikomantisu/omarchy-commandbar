@@ -88,8 +88,13 @@ function Parser(tokens) {
   this.tokens = tokens
   this.pos = 0
   this.sawOperation = false
+  this.sawFractionalValue = false
 }
 
+Parser.prototype.noteValue = function(v) {
+  if (Math.floor(v) !== v) this.sawFractionalValue = true
+  return v
+}
 Parser.prototype.peek = function() { return this.tokens[this.pos] }
 Parser.prototype.next = function() { return this.tokens[this.pos++] }
 Parser.prototype.isOp = function(v) { var t = this.peek(); return !!t && t.t === "op" && t.v === v }
@@ -106,9 +111,9 @@ Parser.prototype.expr = function() {
     this.sawOperation = true
     if (right.pct) {
       var factor = op === "+" ? 1 + right.v : 1 - right.v
-      left = { v: left.v * factor }
+      left = { v: this.noteValue(left.v * factor) }
     } else {
-      left = { v: op === "+" ? left.v + right.v : left.v - right.v }
+      left = { v: this.noteValue(op === "+" ? left.v + right.v : left.v - right.v) }
     }
   }
   return left
@@ -124,9 +129,9 @@ Parser.prototype.term = function() {
     else break
     var right = this.unary()
     this.sawOperation = true
-    if (op === "*" || op === "of") left = { v: left.v * right.v }
-    else if (op === "/") left = { v: left.v / right.v }
-    else left = { v: ((left.v % right.v) + right.v) % right.v }
+    if (op === "*" || op === "of") left = { v: this.noteValue(left.v * right.v) }
+    else if (op === "/") left = { v: this.noteValue(left.v / right.v) }
+    else left = { v: this.noteValue(((left.v % right.v) + right.v) % right.v) }
   }
   return left
 }
@@ -143,7 +148,7 @@ Parser.prototype.power = function() {
     this.next()
     var exp = this.unary()
     this.sawOperation = true
-    return { v: Math.pow(base.v, exp.v) }
+    return { v: this.noteValue(Math.pow(base.v, exp.v)) }
   }
   return base
 }
@@ -158,12 +163,12 @@ Parser.prototype.postfix = function() {
         this.next()
         var rhs = this.power()
         this.sawOperation = true
-        val = { v: ((val.v % rhs.v) + rhs.v) % rhs.v }
+        val = { v: this.noteValue(((val.v % rhs.v) + rhs.v) % rhs.v) }
         continue
       }
       this.next()
       this.sawOperation = true
-      val = { v: val.v / 100, pct: true }
+      val = { v: this.noteValue(val.v / 100), pct: true }
     } else if (this.isOp("!")) {
       this.next()
       this.sawOperation = true
@@ -177,8 +182,8 @@ Parser.prototype.postfix = function() {
 Parser.prototype.primary = function() {
   var tok = this.next()
   if (!tok) throw "unexpected end"
-  if (tok.t === "num") return { v: tok.v }
-  if (tok.t === "const") { this.sawOperation = true; return { v: CONSTANTS[tok.v] } }
+  if (tok.t === "num") return { v: this.noteValue(tok.v) }
+  if (tok.t === "const") { this.sawOperation = true; return { v: this.noteValue(CONSTANTS[tok.v]) } }
   if (tok.t === "(") {
     var inner = this.expr()
     if (!this.peek() || this.next().t !== ")") throw "missing )"
@@ -191,7 +196,7 @@ Parser.prototype.primary = function() {
     var args = [this.expr().v]
     while (this.peek() && this.peek().t === ",") { this.next(); args.push(this.expr().v) }
     if (!this.peek() || this.next().t !== ")") throw "missing )"
-    return { v: FUNCTIONS[tok.v].apply(null, args) }
+    return { v: this.noteValue(FUNCTIONS[tok.v].apply(null, args)) }
   }
   throw "unexpected token"
 }
@@ -215,7 +220,7 @@ function evaluate(src) {
     var result = p.expr()
     if (p.pos !== tokens.length) return null
     if (typeof result.v !== "number" || isNaN(result.v)) return null
-    return { value: result.v, trivial: !p.sawOperation }
+    return { value: result.v, trivial: !p.sawOperation, sawFractionalValue: p.sawFractionalValue }
   } catch (e) {
     return null
   }
@@ -240,7 +245,8 @@ var provider = {
       return [{ title: r.value > 0 ? "∞" : (r.value < 0 ? "-∞" : "undefined"), subtitle: "Calculator", score: 60, copy: String(r.value) }]
     }
     var precision = (ctx.settings && ctx.settings.precision) || 10
-    var value = Math.floor(r.value) === r.value ? r.value : Number(r.value.toPrecision(precision))
+    var exactInteger = Math.floor(r.value) === r.value && !r.sawFractionalValue
+    var value = exactInteger ? r.value : Number(r.value.toPrecision(precision))
     return [{
       title: ctx.format(value),
       subtitle: "= " + text.trim(),

@@ -55,6 +55,8 @@ expect("0.1+0.2", "0.3"); expect("1,000 * 3", "3,000"); expect("max(1,5,3)", "5"
 expect("2/3", "0.6666666667"); expect("12345678901+1", "12,345,678,902")
 { const r = q("12345678901+1")[0]; const ok = r.title === "12,345,678,902" && r.copy === "12345678902"
   console.log((ok ? "ok  " : "FAIL") + "  large exact integer → " + r.title + " / " + r.copy); if (!ok) fails++ }
+{ const r = q("0.56*1e16")[0]; const ok = r.copy === "5600000000000000"
+  console.log((ok ? "ok  " : "FAIL") + "  floating-point integer artifact is rounded → " + r.copy); if (!ok) fails++ }
 expect("hello", null); expect("42", null); expect("(1+2", null); expect("", null)
 expect("100 usd to lkr", "30,050 LKR"); expect("100usd in eur", "90 EUR"); expect("$50", "15,025 LKR"); expect("€20 to inr", /^1,848\.89 INR$/)
 expect("50 eur", /LKR$/); expect("usd lkr", "300.5 LKR"); expect("usd to lkr", "300.5 LKR"); expect("12*50 usd", "180,300 LKR"); expect("1 lkr", /USD$/); expect("usd", null)
