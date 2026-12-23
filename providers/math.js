@@ -247,7 +247,7 @@ Parser.prototype.primary = function() {
   if (tok.t === "(") {
     var inner = this.expr()
     if (!this.peek() || this.next().t !== ")") throw "missing )"
-    return inner
+    return { v: inner.v, inexact: inner.inexact }
   }
   if (tok.t === "fn") {
     this.sawOperation = true

@@ -75,6 +75,9 @@ expect("(1.1-1)*5e16", "5,000,000,000,000,000")
   console.log((ok ? "ok  " : "FAIL") + "  approximate power artifact is rounded → " + r.title + " / " + r.copy); if (!ok) fails++ }
 { const r = q("floor(1000000000000001.01)")[0]; const ok = r.title === "1,000,000,000,000,001" && r.copy === "1000000000000001"
   console.log((ok ? "ok  " : "FAIL") + "  exact floor result keeps integer precision → " + r.title + " / " + r.copy); if (!ok) fails++ }
+expect("200+(10%)", "200.1")
+{ const r = q("200+(10%)")[0]; const ok = r.title === "200.1" && r.copy === "200.1"
+  console.log((ok ? "ok  " : "FAIL") + "  grouped percentage stays fractional → " + r.title + " / " + r.copy); if (!ok) fails++ }
 expect("hello", null); expect("42", null); expect("(1+2", null); expect("", null)
 expect("100 usd to lkr", "30,050 LKR"); expect("100usd in eur", "90 EUR"); expect("$50", "15,025 LKR"); expect("€20 to inr", /^1,848\.89 INR$/)
 expect("50 eur", /LKR$/); expect("usd lkr", "300.5 LKR"); expect("usd to lkr", "300.5 LKR"); expect("12*50 usd", "180,300 LKR"); expect("1 lkr", /USD$/); expect("usd", null)
