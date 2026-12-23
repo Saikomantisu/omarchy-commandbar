@@ -240,12 +240,12 @@ var provider = {
       return [{ title: r.value > 0 ? "∞" : (r.value < 0 ? "-∞" : "undefined"), subtitle: "Calculator", score: 60, copy: String(r.value) }]
     }
     var precision = (ctx.settings && ctx.settings.precision) || 10
-    var rounded = Number(r.value.toPrecision(precision))
+    var value = Math.floor(r.value) === r.value ? r.value : Number(r.value.toPrecision(precision))
     return [{
-      title: ctx.format(rounded),
+      title: ctx.format(value),
       subtitle: "= " + text.trim(),
       score: 80,
-      copy: ctx.plain(rounded)
+      copy: ctx.plain(value)
     }]
   }
 }
