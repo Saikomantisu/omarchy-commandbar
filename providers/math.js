@@ -254,11 +254,10 @@ var provider = {
       return [{ title: r.value > 0 ? "∞" : (r.value < 0 ? "-∞" : "undefined"), subtitle: "Calculator", score: 60, copy: String(r.value) }]
     }
     var precision = (ctx.settings && ctx.settings.precision) || 10
-    var rounded = Number(r.value.toPrecision(precision))
     var exactInteger = Math.floor(r.value) === r.value
-    var roundingError = Math.abs(r.value - rounded)
-    var floatingPointError = Math.abs(r.value) * 2.220446049250313e-16
-    var preserveInteger = exactInteger && (!r.sawFractionalValue || roundingError > floatingPointError)
+    var resultPrecision = exactInteger && r.sawFractionalValue ? 15 : precision
+    var rounded = Number(r.value.toPrecision(resultPrecision))
+    var preserveInteger = exactInteger && !r.sawFractionalValue
     var value = preserveInteger ? r.value : rounded
     return [{
       title: Math.floor(value) === value && Math.abs(value) >= 1e15 ? formatInteger(value) : ctx.format(value),
