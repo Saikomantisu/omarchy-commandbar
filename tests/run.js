@@ -224,6 +224,13 @@ const cmds = Engine.run("x it's; rm -rf ~", { providers: ["commands"], commands:
 console.log("      cmd:", cmds.target)
 const out = require("child_process").execFileSync("bash", ["-c", cmds.target]).toString().trim()
 console.log((out === "it's; rm -rf ~" ? "ok  " : "FAIL") + "  shell quoting → " + out); if (out !== "it's; rm -rf ~") fails++
+// JavaScript's replacement patterns ($', $&, $$, $`) stay plain text, even with {q} twice.
+{ const bad = ["costs 5$", "a$$b", "x$&y", "x$`y", "$'", "; echo INJECTED; $"].filter(text => {
+    const target = Engine.run("x " + text, { providers: ["commands"], commands: [{ keyword: "x", run: "printf '%s\\n' {q}; printf '%s\\n' {q}" }] }, {})[0].run.target
+    const r = require("child_process").spawnSync("bash", ["-c", target], { encoding: "utf8" })
+    return r.status !== 0 || r.stdout !== text + "\n" + text + "\n"
+  })
+  console.log((bad.length === 0 ? "ok  " : "FAIL") + "  shell quoting keeps $ patterns as text" + (bad.length ? " → " + bad.join(" | ") : "")); if (bad.length) fails++ }
 // An emoji with quotes and shell syntax reaches the insert script and wl-copy
 // unchanged, and nothing in it runs. Both tools are stubs that record what they got.
 { const fs = require("fs"), os = require("os"), { execFileSync } = require("child_process")
