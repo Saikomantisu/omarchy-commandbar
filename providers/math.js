@@ -202,7 +202,7 @@ Parser.prototype.power = function() {
     this.sawOperation = true
     var power = Math.pow(base.v, exp.v)
     var powerInexact = base.inexact || exp.inexact
-    if (Math.floor(power) !== power && Math.pow(power, 1 / exp.v) !== base.v) powerInexact = true
+    if (Math.floor(power) !== power && Math.floor(exp.v) !== exp.v && (power < 0 || Math.pow(power, 1 / exp.v) !== base.v)) powerInexact = true
     return this.noteValue(power, powerInexact)
   }
   return base

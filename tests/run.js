@@ -78,6 +78,8 @@ expect("(1.1-1)*5e16", "5,000,000,000,000,000")
 expect("200+(10%)", "200.1")
 { const r = q("200+(10%)")[0]; const ok = r.title === "200.1" && r.copy === "200.1"
   console.log((ok ? "ok  " : "FAIL") + "  grouped percentage stays fractional → " + r.title + " / " + r.copy); if (!ok) fails++ }
+{ const r = q("(-0.5)^3*8+2e15")[0]; const ok = r.title === "1,999,999,999,999,999" && r.copy === "1999999999999999"
+  console.log((ok ? "ok  " : "FAIL") + "  exact negative power keeps integer precision → " + r.title + " / " + r.copy); if (!ok) fails++ }
 expect("hello", null); expect("42", null); expect("(1+2", null); expect("", null)
 expect("100 usd to lkr", "30,050 LKR"); expect("100usd in eur", "90 EUR"); expect("$50", "15,025 LKR"); expect("€20 to inr", /^1,848\.89 INR$/)
 expect("50 eur", /LKR$/); expect("usd lkr", "300.5 LKR"); expect("usd to lkr", "300.5 LKR"); expect("12*50 usd", "180,300 LKR"); expect("1 lkr", /USD$/); expect("usd", null)
