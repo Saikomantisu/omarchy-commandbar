@@ -136,12 +136,10 @@ function Parser(tokens) {
   this.tokens = tokens
   this.pos = 0
   this.sawOperation = false
-  this.sawInexactValue = false
 }
 
 Parser.prototype.noteValue = function(v, inexact) {
-  if (inexact) this.sawInexactValue = true
-  return v
+  return { v: v, inexact: !!inexact }
 }
 Parser.prototype.peek = function() { return this.tokens[this.pos] }
 Parser.prototype.next = function() { return this.tokens[this.pos++] }
@@ -159,9 +157,9 @@ Parser.prototype.expr = function() {
     this.sawOperation = true
     if (right.pct) {
       var factor = op === "+" ? 1 + right.v : 1 - right.v
-      left = { v: this.noteValue(left.v * factor) }
+      left = this.noteValue(left.v * factor, left.inexact || right.inexact)
     } else {
-      left = { v: this.noteValue(op === "+" ? left.v + right.v : left.v - right.v) }
+      left = this.noteValue(op === "+" ? left.v + right.v : left.v - right.v, left.inexact || right.inexact)
     }
   }
   return left
@@ -177,19 +175,21 @@ Parser.prototype.term = function() {
     else break
     var right = this.unary()
     this.sawOperation = true
-    if (op === "*" || op === "of") left = { v: this.noteValue(left.v * right.v) }
+    if (op === "*" || op === "of") left = this.noteValue(left.v * right.v, left.inexact || right.inexact)
     else if (op === "/") {
       var quotient = left.v / right.v
       var exactDivision = exactIntegerDivision(left.v, right.v)
-      left = { v: this.noteValue(quotient, Math.floor(quotient) !== quotient && exactDivision === false) }
+      var divisionInexact = Math.floor(quotient) !== quotient && exactDivision === false
+      if (Math.floor(quotient) !== quotient && exactDivision === null && quotient * right.v !== left.v) divisionInexact = true
+      left = this.noteValue(quotient, left.inexact || right.inexact || divisionInexact)
     }
-    else left = { v: this.noteValue(((left.v % right.v) + right.v) % right.v) }
+    else left = this.noteValue(((left.v % right.v) + right.v) % right.v, left.inexact || right.inexact)
   }
   return left
 }
 
 Parser.prototype.unary = function() {
-  if (this.isOp("-")) { this.next(); var v = this.unary(); return { v: -v.v, pct: v.pct } }
+  if (this.isOp("-")) { this.next(); var v = this.unary(); return { v: -v.v, pct: v.pct, inexact: v.inexact } }
   if (this.isOp("+")) { this.next(); return this.unary() }
   return this.power()
 }
@@ -200,7 +200,10 @@ Parser.prototype.power = function() {
     this.next()
     var exp = this.unary()
     this.sawOperation = true
-    return { v: this.noteValue(Math.pow(base.v, exp.v)) }
+    var power = Math.pow(base.v, exp.v)
+    var powerInexact = base.inexact || exp.inexact
+    if (Math.floor(power) !== power && Math.pow(power, 1 / exp.v) !== base.v) powerInexact = true
+    return this.noteValue(power, powerInexact)
   }
   return base
 }
@@ -215,18 +218,21 @@ Parser.prototype.postfix = function() {
         this.next()
         var rhs = this.power()
         this.sawOperation = true
-        val = { v: this.noteValue(((val.v % rhs.v) + rhs.v) % rhs.v) }
+        val = this.noteValue(((val.v % rhs.v) + rhs.v) % rhs.v, val.inexact || rhs.inexact)
         continue
       }
       this.next()
       this.sawOperation = true
       var percent = val.v / 100
       var exactPercent = exactIntegerDivision(val.v, 100)
-      val = { v: this.noteValue(percent, Math.floor(percent) !== percent && exactPercent === false), pct: true }
+      var percentInexact = val.inexact || (Math.floor(percent) !== percent && exactPercent === false)
+      if (Math.floor(percent) !== percent && exactPercent === null && percent * 100 !== val.v) percentInexact = true
+      val = this.noteValue(percent, percentInexact)
+      val.pct = true
     } else if (this.isOp("!")) {
       this.next()
       this.sawOperation = true
-      val = { v: factorial(val.v) }
+      val = this.noteValue(factorial(val.v), val.inexact)
     } else {
       return val
     }
@@ -236,21 +242,34 @@ Parser.prototype.postfix = function() {
 Parser.prototype.primary = function() {
   var tok = this.next()
   if (!tok) throw "unexpected end"
-  if (tok.t === "num") return { v: this.noteValue(tok.v, tok.inexact) }
-  if (tok.t === "const") { this.sawOperation = true; return { v: this.noteValue(CONSTANTS[tok.v], true) } }
+  if (tok.t === "num") return this.noteValue(tok.v, tok.inexact)
+  if (tok.t === "const") { this.sawOperation = true; return this.noteValue(CONSTANTS[tok.v], true) }
   if (tok.t === "(") {
     var inner = this.expr()
     if (!this.peek() || this.next().t !== ")") throw "missing )"
-    return { v: inner.v }
+    return inner
   }
   if (tok.t === "fn") {
     this.sawOperation = true
     var open = this.next()
     if (!open || open.t !== "(") throw "expected ("
-    var args = [this.expr().v]
-    while (this.peek() && this.peek().t === ",") { this.next(); args.push(this.expr().v) }
+    var parsedArgs = [this.expr()]
+    while (this.peek() && this.peek().t === ",") { this.next(); parsedArgs.push(this.expr()) }
     if (!this.peek() || this.next().t !== ")") throw "missing )"
-    return { v: this.noteValue(FUNCTIONS[tok.v].apply(null, args)) }
+    var args = parsedArgs.map(function(arg) { return arg.v })
+    var value = FUNCTIONS[tok.v].apply(null, args)
+    var inexact = parsedArgs.some(function(arg) { return arg.inexact })
+    if (tok.v === "floor" || tok.v === "ceil" || tok.v === "round") inexact = false
+    else if (tok.v === "abs") inexact = parsedArgs[0].inexact
+    else if (tok.v === "min" || tok.v === "max") {
+      inexact = true
+      for (var i = 0; i < parsedArgs.length; i++) {
+        if (args[i] === value && !parsedArgs[i].inexact) { inexact = false; break }
+      }
+    } else if (tok.v === "sqrt") inexact = inexact || value * value !== args[0]
+    else if (tok.v === "cbrt") inexact = inexact || value * value * value !== args[0]
+    else if (Math.floor(value) !== value) inexact = true
+    return this.noteValue(value, inexact)
   }
   throw "unexpected token"
 }
@@ -274,7 +293,7 @@ function evaluate(src) {
     var result = p.expr()
     if (p.pos !== tokens.length) return null
     if (typeof result.v !== "number" || isNaN(result.v)) return null
-    return { value: result.v, trivial: !p.sawOperation, sawInexactValue: p.sawInexactValue }
+    return { value: result.v, trivial: !p.sawOperation, inexact: result.inexact }
   } catch (e) {
     return null
   }
@@ -309,9 +328,9 @@ var provider = {
     }
     var precision = (ctx.settings && ctx.settings.precision) || 10
     var exactInteger = Math.floor(r.value) === r.value
-    var resultPrecision = exactInteger && r.sawInexactValue ? 15 : precision
+    var resultPrecision = exactInteger && r.inexact ? 15 : precision
     var rounded = Number(r.value.toPrecision(resultPrecision))
-    var preserveInteger = exactInteger && !r.sawInexactValue
+    var preserveInteger = exactInteger && !r.inexact
     var value = preserveInteger ? r.value : rounded
     return [{
       title: Math.floor(value) === value && Math.abs(value) >= 1e15 ? formatInteger(value) : ctx.format(value),
