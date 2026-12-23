@@ -92,6 +92,7 @@ function baseName(path) { return path.replace(/\/$/, "").replace(/^.*\//, "") }
 // its extension, its extension (only when the dot was typed with the word,
 // ".jpeg"), the start of the name, the start of a word in it, anywhere.
 // A hidden file's dot doesn't count, so ".bashrc" is a whole-name match.
+// searchScript in services/Files.qml picks what to keep by the same rules.
 function rank(name, first, ext) {
   var n = name.toLowerCase().replace(/^\./, "")
   if (n === first || n.replace(/\.[^.]*$/, "") === first) return 5

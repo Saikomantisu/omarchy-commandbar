@@ -520,6 +520,26 @@ expect("constructor", null); expect("constructor x", null)
   check("a folder lists its entries, hidden ones too", docs.status === 0 && JSON.stringify(lines(docs).sort()) === JSON.stringify([home + "/Docs/.hidden", home + "/Docs/Tax Return 2024.PDF"]))
   check("a newline in a name is dropped when browsing", lines(run("browseScript", { COMMANDBAR_DIR: home + "/" })).every(l => l.indexOf(home + "/a") !== 0))
   check("a missing folder exits 1", run("browseScript", { COMMANDBAR_DIR: home + "/nope/" }).status === 1)
+  // A stand-in fd gives the names in a set order, with the weak matches first.
+  const bin = home + "/bin"; fs.mkdirSync(bin)
+  fs.writeFileSync(bin + "/fd", '#!/bin/sh\ncat "$FD_LIST"\n', { mode: 0o755 })
+  const search = (words, list) => {
+    fs.writeFileSync(home + "/list", list.map(p => p + "\0").join(""))
+    return lines(run("searchScript", { COMMANDBAR_WORDS: words.join("\n"), FD_LIST: home + "/list", PATH: bin + ":" + process.env.PATH })) }
+  const shown = (q, needle, list) => Engine.run(q, config, { apps, emojis, home: "/home/u", files: { query: needle, list }, requestFiles: () => {} }).map(r => r.run && r.run.target)
+  const many = (n, f) => Array.from({ length: n }, (_, i) => f(i))
+  const weak = many(1000, i => "/home/u/a/myreport" + i + ".txt")
+  check("a strong match after 1000 weak ones is found and comes first", shown(".report", "report", search(["report"], weak.concat("/home/u/z/deep/er/report.pdf")))[0] === "/home/u/z/deep/er/report.pdf")
+  check("among equal matches the shallowest is kept", shown(".report", "report", search(["report"], weak.concat("/home/u/myreport.txt")))[0] === "/home/u/myreport.txt")
+  // Every kind of match, more of each than is kept, worst first.
+  const mixed = [].concat(...["xpdf", "a pdf b", "a.pdf", "pdf notes", "pdf.x.pdf", "x.pdf.pdfs", "éPDF", "apdf-pdf", ".pdfrc"].map(name =>
+    many(120, i => "/home/u/" + "d/".repeat(3 + (119 - i) % 4) + (119 - i) + "/" + name + (i % 7 ? "" : "/")))).concat(many(80, i => "/home/u/q/" + (80 - i) + "/pdf"))
+  const kept = search(["pdf"], mixed), noWhole = mixed.filter(p => !/\/pdf$/.test(p)), kept2 = search(["pdf"], noWhole)
+  check("what's shown is the same as ranking every match", [".pdf", ". pdf", "f pdf"].every(q =>
+    JSON.stringify(shown(q, "pdf", kept)) === JSON.stringify(shown(q, "pdf", mixed)) && JSON.stringify(shown(q, "pdf", kept2)) === JSON.stringify(shown(q, "pdf", noWhole))))
+  check("at most 300 paths are kept", kept.length <= 300 && kept2.length <= 300 && new Set(kept).size === kept.length)
+  const odd = "/home/u/z/a+(b)[c].txt"
+  check("typed symbols and backslashes are plain text", search(["+(b)["], weak.concat(odd)).join() === odd && search(["\\n"], weak.concat("/home/u/x\\n.txt")).join() === "/home/u/x\\n.txt")
   check("neither the words nor the folder are in the arguments", !/tax|Docs/i.test(script("searchScript") + script("browseScript")))
   fs.rmSync(home, { recursive: true, force: true }) }
 

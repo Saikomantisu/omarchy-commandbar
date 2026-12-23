@@ -4,7 +4,7 @@ import QtQuick
 
 // File names, read by fd only while files are on screen, for two things:
 //   search  file names anywhere in the home folder (".pdf"). fd lists them
-//           and awk keeps the names that have every word in them.
+//           and awk keeps the best of those with every word in them.
 //   browse  everything in one folder ("~/Downloads/"), hidden files included;
 //           providers/files.js filters and sorts it as you type.
 // The words and the folder reach the scripts below through the environment,
@@ -26,12 +26,37 @@ Item {
 
   // fd separates names with NUL, and awk drops any name with a newline in it,
   // so a folder called "a<newline>" can't pass a path inside it off as
-  // another file. Every path is at most PATH_MAX, so 300 of them is bounded.
+  // another file.
+  // fd lists files in no useful order, so awk reads all of them and keeps the
+  // best 50 of each kind of match, by the rules of rank() and its sort in
+  // providers/files.js; keep the two in step. ".pdf" and ". pdf" share one
+  // search but rank extensions differently, so names with the extension are
+  // kinds of their own. Six kinds can occur, so at most 300 paths are held or
+  // printed, each at most PATH_MAX.
   readonly property string searchScript:
     "timeout 2 fd --print0 --color never --exclude node_modules . \"$HOME\" | awk '" +
-    "BEGIN { RS = \"\\0\"; n = split(tolower(ENVIRON[\"COMMANDBAR_WORDS\"]), w, \"\\n\") } /\\n/ { next } " +
+    "function kind(name, first,   stem, ext, rest, at, before) { " +
+    "sub(/^\\./, \"\", name); stem = name; sub(/\\.[^.]*$/, \"\", stem); " +
+    "if (name == first || stem == first) return \"whole\"; " +
+    "ext = length(name) > length(first) && substr(name, length(name) - length(first)) == \".\" first ? \" ext\" : \"\"; " +
+    "if (index(name, first) == 1) return \"start\" ext; " +
+    "rest = name; before = \"a\"; " +
+    "while (at = index(rest, first)) { " +
+    "if (at > 1) before = substr(rest, at - 1, 1); " +
+    "if (before !~ /[a-z0-9]/) return \"word\" ext; " +
+    "before = substr(rest, at, 1); rest = substr(rest, at + 1) } " +
+    "return \"inside\" } " +
+    "function better(d, l, p, k) { " +
+    "if (d != depth[k]) return d < depth[k]; if (l != len[k]) return l < len[k]; return p < path[k] } " +
+    "BEGIN { RS = \"\\0\"; max = 50; n = split(tolower(ENVIRON[\"COMMANDBAR_WORDS\"]), w, \"\\n\") } /\\n/ { next } " +
     "{ name = tolower($0); sub(/\\/$/, \"\", name); sub(/.*\\//, \"\", name); " +
-    "for (i = 1; i <= n; i++) if (!index(name, w[i])) next; print; if (++c == 300) exit }'"
+    "for (i = 1; i <= n; i++) if (!index(name, w[i])) next; " +
+    "g = kind(name, w[1]); d = split($0, parts, \"/\"); l = length($0); " +
+    "if (count[g] == max) { if (!better(d, l, $0, g SUBSEP max)) next } else count[g]++; " +
+    "for (i = count[g]; i > 1 && better(d, l, $0, g SUBSEP (i - 1)); i--) { " +
+    "to = g SUBSEP i; from = g SUBSEP (i - 1); depth[to] = depth[from]; len[to] = len[from]; path[to] = path[from] } " +
+    "to = g SUBSEP i; depth[to] = d; len[to] = l; path[to] = $0 } " +
+    "END { for (g in count) for (i = 1; i <= count[g]; i++) print path[g SUBSEP i] }'"
   // Run inside the folder, so fd's arguments don't name it. Exits 1 when the
   // folder isn't there and 124 when fd times out.
   readonly property string browseScript:
