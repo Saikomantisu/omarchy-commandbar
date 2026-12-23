@@ -58,6 +58,9 @@ expect("2/3", "0.6666666667"); expect("12345678901+1", "12,345,678,902")
 expect("1e15+1", "1,000,000,000,000,001")
 { const r = q("1e15+1")[0]; const ok = r.title === "1,000,000,000,000,001" && r.copy === "1000000000000001"
   console.log((ok ? "ok  " : "FAIL") + "  large integer display and copy → " + r.title + " / " + r.copy); if (!ok) fails++ }
+expect("50% of 24691357802", "12,345,678,901")
+{ const r = q("50% of 24691357802")[0]; const ok = r.title === "12,345,678,901" && r.copy === "12345678901"
+  console.log((ok ? "ok  " : "FAIL") + "  exact percentage integer → " + r.title + " / " + r.copy); if (!ok) fails++ }
 { const r = q("0.56*1e16")[0]; const ok = r.copy === "5600000000000000"
   console.log((ok ? "ok  " : "FAIL") + "  floating-point integer artifact is rounded → " + r.copy); if (!ok) fails++ }
 expect("hello", null); expect("42", null); expect("(1+2", null); expect("", null)
