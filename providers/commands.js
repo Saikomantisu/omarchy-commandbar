@@ -23,7 +23,8 @@ function describe(target) {
 
 function build(cmd, q) {
   if (cmd.open) return { kind: "open", target: cmd.open.replace(/\{q\}/g, encodeURIComponent(q)) }
-  if (cmd.run) return { kind: "run", target: cmd.run.replace(/\{q\}/g, shellQuote(q)) }
+  // A function, because replace() expands $' $& $$ in a string and that breaks the quoting.
+  if (cmd.run) return { kind: "run", target: cmd.run.replace(/\{q\}/g, function() { return shellQuote(q) }) }
   return null
 }
 
