@@ -35,6 +35,8 @@ Item {
   // printed, each at most PATH_MAX.
   readonly property string searchScript:
     "timeout 2 fd --print0 --color never --exclude node_modules . \"$HOME\" | awk '" +
+    // JavaScript lowers \u0130 to an i and a combining dot, awk to a plain i.
+    "function lower(s) { gsub(/\u0130/, \"i\u0307\", s); return tolower(s) } " +
     "function kind(name, first,   stem, ext, rest, at, before) { " +
     "sub(/^\\./, \"\", name); stem = name; sub(/\\.[^.]*$/, \"\", stem); " +
     "if (name == first || stem == first) return \"whole\"; " +
@@ -50,8 +52,8 @@ Item {
     "if (d != depth[k]) return d < depth[k]; if (l != len[k]) return l < len[k]; return p < path[k] } " +
     // Characters, also where awk counts bytes: there, all but each one's first.
     "function chars(s) { if (bytes) gsub(\"[\\200-\\277]\", \"\", s); return length(s) } " +
-    "BEGIN { RS = \"\\0\"; bytes = length(\"\u00e9\") > 1; max = 50; n = split(tolower(ENVIRON[\"COMMANDBAR_WORDS\"]), w, \"\\n\") } /\\n/ { next } " +
-    "{ name = tolower($0); sub(/\\/$/, \"\", name); sub(/.*\\//, \"\", name); " +
+    "BEGIN { RS = \"\\0\"; bytes = length(\"\u00e9\") > 1; max = 50; n = split(lower(ENVIRON[\"COMMANDBAR_WORDS\"]), w, \"\\n\") } /\\n/ { next } " +
+    "{ name = lower($0); sub(/\\/$/, \"\", name); sub(/.*\\//, \"\", name); " +
     "for (i = 1; i <= n; i++) if (!index(name, w[i])) next; " +
     "g = kind(name, w[1]); d = split($0, parts, \"/\"); l = chars($0); " +
     "if (count[g] == max) { if (!better(d, l, $0, g SUBSEP max)) next } else count[g]++; " +

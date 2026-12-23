@@ -543,6 +543,8 @@ expect("constructor", null); expect("constructor x", null)
   const same = list => locales.every(LC_ALL => JSON.stringify(shown(".pdf", "pdf", search(["pdf"], list, { LC_ALL }))) === JSON.stringify(shown(".pdf", "pdf", list)))
   check("accents and emoji in names don't change what's shown", ["é", "日", "😀"].every(c =>
     same([].concat(...many(60, i => ["/home/u/pdf-" + c.repeat(4) + (100 + i), "/home/u/pdf-" + "x".repeat(5) + (100 + i)])))))
+  check("names with a dotted capital I don't crowd out real matches", locales.every(LC_ALL =>
+    shown(".invoice", "invoice", search(["invoice"], many(60, i => "/home/u/\u0130NVOICE" + i).concat("/home/u/deep/er/invoice 2026"), { LC_ALL })).join() === "/home/u/deep/er/invoice 2026"))
   const odd = "/home/u/z/a+(b)[c].txt"
   check("typed symbols and backslashes are plain text", search(["+(b)["], weak.concat(odd)).join() === odd && search(["\\n"], weak.concat("/home/u/x\\n.txt")).join() === "/home/u/x\\n.txt")
   check("neither the words nor the folder are in the arguments", !/tax|Docs/i.test(script("searchScript") + script("browseScript")))
