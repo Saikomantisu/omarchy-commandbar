@@ -48,10 +48,12 @@ Item {
     "return \"inside\" } " +
     "function better(d, l, p, k) { " +
     "if (d != depth[k]) return d < depth[k]; if (l != len[k]) return l < len[k]; return p < path[k] } " +
-    "BEGIN { RS = \"\\0\"; max = 50; n = split(tolower(ENVIRON[\"COMMANDBAR_WORDS\"]), w, \"\\n\") } /\\n/ { next } " +
+    // Characters, also where awk counts bytes: there, all but each one's first.
+    "function chars(s) { if (bytes) gsub(\"[\\200-\\277]\", \"\", s); return length(s) } " +
+    "BEGIN { RS = \"\\0\"; bytes = length(\"\u00e9\") > 1; max = 50; n = split(tolower(ENVIRON[\"COMMANDBAR_WORDS\"]), w, \"\\n\") } /\\n/ { next } " +
     "{ name = tolower($0); sub(/\\/$/, \"\", name); sub(/.*\\//, \"\", name); " +
     "for (i = 1; i <= n; i++) if (!index(name, w[i])) next; " +
-    "g = kind(name, w[1]); d = split($0, parts, \"/\"); l = length($0); " +
+    "g = kind(name, w[1]); d = split($0, parts, \"/\"); l = chars($0); " +
     "if (count[g] == max) { if (!better(d, l, $0, g SUBSEP max)) next } else count[g]++; " +
     "for (i = count[g]; i > 1 && better(d, l, $0, g SUBSEP (i - 1)); i--) { " +
     "to = g SUBSEP i; from = g SUBSEP (i - 1); depth[to] = depth[from]; len[to] = len[from]; path[to] = path[from] } " +

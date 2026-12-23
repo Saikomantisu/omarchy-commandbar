@@ -523,9 +523,9 @@ expect("constructor", null); expect("constructor x", null)
   // A stand-in fd gives the names in a set order, with the weak matches first.
   const bin = home + "/bin"; fs.mkdirSync(bin)
   fs.writeFileSync(bin + "/fd", '#!/bin/sh\ncat "$FD_LIST"\n', { mode: 0o755 })
-  const search = (words, list) => {
+  const search = (words, list, env) => {
     fs.writeFileSync(home + "/list", list.map(p => p + "\0").join(""))
-    return lines(run("searchScript", { COMMANDBAR_WORDS: words.join("\n"), FD_LIST: home + "/list", PATH: bin + ":" + process.env.PATH })) }
+    return lines(run("searchScript", Object.assign({ COMMANDBAR_WORDS: words.join("\n"), FD_LIST: home + "/list", PATH: bin + ":" + process.env.PATH }, env))) }
   const shown = (q, needle, list) => Engine.run(q, config, { apps, emojis, home: "/home/u", files: { query: needle, list }, requestFiles: () => {} }).map(r => r.run && r.run.target)
   const many = (n, f) => Array.from({ length: n }, (_, i) => f(i))
   const weak = many(1000, i => "/home/u/a/myreport" + i + ".txt")
@@ -538,6 +538,11 @@ expect("constructor", null); expect("constructor x", null)
   check("what's shown is the same as ranking every match", [".pdf", ". pdf", "f pdf"].every(q =>
     JSON.stringify(shown(q, "pdf", kept)) === JSON.stringify(shown(q, "pdf", mixed)) && JSON.stringify(shown(q, "pdf", kept2)) === JSON.stringify(shown(q, "pdf", noWhole))))
   check("at most 300 paths are kept", kept.length <= 300 && kept2.length <= 300 && new Set(kept).size === kept.length)
+  // Letters outside ASCII: awk and the provider have to count and lower them alike.
+  const locales = ["C", "C.UTF-8"]
+  const same = list => locales.every(LC_ALL => JSON.stringify(shown(".pdf", "pdf", search(["pdf"], list, { LC_ALL }))) === JSON.stringify(shown(".pdf", "pdf", list)))
+  check("accents and emoji in names don't change what's shown", ["é", "日", "😀"].every(c =>
+    same([].concat(...many(60, i => ["/home/u/pdf-" + c.repeat(4) + (100 + i), "/home/u/pdf-" + "x".repeat(5) + (100 + i)])))))
   const odd = "/home/u/z/a+(b)[c].txt"
   check("typed symbols and backslashes are plain text", search(["+(b)["], weak.concat(odd)).join() === odd && search(["\\n"], weak.concat("/home/u/x\\n.txt")).join() === "/home/u/x\\n.txt")
   check("neither the words nor the folder are in the arguments", !/tax|Docs/i.test(script("searchScript") + script("browseScript")))
