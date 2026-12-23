@@ -226,6 +226,15 @@ function evaluate(src) {
   }
 }
 
+function formatInteger(n) {
+  var s = String(n)
+  if (/e/.test(s)) return s
+  var negative = s[0] === "-"
+  if (negative) s = s.slice(1)
+  s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return (negative ? "-" : "") + s
+}
+
 var provider = {
   id: "math",
   name: "Calculator",
@@ -248,7 +257,7 @@ var provider = {
     var exactInteger = Math.floor(r.value) === r.value && !r.sawFractionalValue
     var value = exactInteger ? r.value : Number(r.value.toPrecision(precision))
     return [{
-      title: ctx.format(value),
+      title: Math.floor(value) === value && Math.abs(value) >= 1e15 ? formatInteger(value) : ctx.format(value),
       subtitle: "= " + text.trim(),
       score: 80,
       copy: ctx.plain(value)
