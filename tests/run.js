@@ -52,6 +52,34 @@ function expect(query, want) {
 expect("2+3*4", "14"); expect("2^10", "1,024"); expect("15% of 200", "30"); expect("200+10%", "220"); expect("200 - 15%", "170")
 expect("sqrt(16)", "4"); expect("2pi", "6.283185307"); expect("3(4+1)", "15"); expect("3x4", "12"); expect("10 % 3", "1"); expect("10 mod 4", "2")
 expect("0.1+0.2", "0.3"); expect("1,000 * 3", "3,000"); expect("max(1,5,3)", "5"); expect("-2^2", "-4"); expect("5!", "120"); expect("1/0", "∞"); expect("2e3+1", "2,001")
+expect("2/3", "0.6666666667"); expect("12345678901+1", "12,345,678,902")
+{ const r = q("12345678901+1")[0]; const ok = r.title === "12,345,678,902" && r.copy === "12345678902"
+  console.log((ok ? "ok  " : "FAIL") + "  large exact integer → " + r.title + " / " + r.copy); if (!ok) fails++ }
+expect("1e15+1", "1,000,000,000,000,001")
+{ const r = q("1e15+1")[0]; const ok = r.title === "1,000,000,000,000,001" && r.copy === "1000000000000001"
+  console.log((ok ? "ok  " : "FAIL") + "  large integer display and copy → " + r.title + " / " + r.copy); if (!ok) fails++ }
+expect("50% of 24691357802", "12,345,678,901")
+{ const r = q("50% of 24691357802")[0]; const ok = r.title === "12,345,678,901" && r.copy === "12345678901"
+  console.log((ok ? "ok  " : "FAIL") + "  exact percentage integer → " + r.title + " / " + r.copy); if (!ok) fails++ }
+expect("50% of 2000000000000002", "1,000,000,000,000,001")
+{ const r = q("50% of 2000000000000002")[0]; const ok = r.title === "1,000,000,000,000,001" && r.copy === "1000000000000001"
+  console.log((ok ? "ok  " : "FAIL") + "  exact large percentage integer → " + r.title + " / " + r.copy); if (!ok) fails++ }
+{ const r = q("0.56*1e16")[0]; const ok = r.copy === "5600000000000000"
+  console.log((ok ? "ok  " : "FAIL") + "  floating-point integer artifact is rounded → " + r.copy); if (!ok) fails++ }
+expect("(1.1-1)*5e16", "5,000,000,000,000,000")
+{ const r = q("(1.1-1)*5e16")[0]; const ok = r.copy === "5000000000000000"
+  console.log((ok ? "ok  " : "FAIL") + "  cancellation error is rounded → " + r.title + " / " + r.copy); if (!ok) fails++ }
+{ const r = q("sqrt(2)*sqrt(2)*1e16")[0]; const ok = r.title === "20,000,000,000,000,000" && r.copy === "20000000000000000"
+  console.log((ok ? "ok  " : "FAIL") + "  approximate root artifact is rounded → " + r.title + " / " + r.copy); if (!ok) fails++ }
+{ const r = q("2^0.5*2^0.5*1e16")[0]; const ok = r.title === "20,000,000,000,000,000" && r.copy === "20000000000000000"
+  console.log((ok ? "ok  " : "FAIL") + "  approximate power artifact is rounded → " + r.title + " / " + r.copy); if (!ok) fails++ }
+{ const r = q("floor(1000000000000001.01)")[0]; const ok = r.title === "1,000,000,000,000,001" && r.copy === "1000000000000001"
+  console.log((ok ? "ok  " : "FAIL") + "  exact floor result keeps integer precision → " + r.title + " / " + r.copy); if (!ok) fails++ }
+expect("200+(10%)", "200.1")
+{ const r = q("200+(10%)")[0]; const ok = r.title === "200.1" && r.copy === "200.1"
+  console.log((ok ? "ok  " : "FAIL") + "  grouped percentage stays fractional → " + r.title + " / " + r.copy); if (!ok) fails++ }
+{ const r = q("(-0.5)^3*8+2e15")[0]; const ok = r.title === "1,999,999,999,999,999" && r.copy === "1999999999999999"
+  console.log((ok ? "ok  " : "FAIL") + "  exact negative power keeps integer precision → " + r.title + " / " + r.copy); if (!ok) fails++ }
 expect("hello", null); expect("42", null); expect("(1+2", null); expect("", null)
 expect("100 usd to lkr", "30,050 LKR"); expect("100usd in eur", "90 EUR"); expect("$50", "15,025 LKR"); expect("€20 to inr", /^1,848\.89 INR$/)
 expect("50 eur", /LKR$/); expect("usd lkr", "300.5 LKR"); expect("usd to lkr", "300.5 LKR"); expect("12*50 usd", "180,300 LKR"); expect("1 lkr", /USD$/); expect("usd", null)
