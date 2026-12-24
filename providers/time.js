@@ -199,11 +199,17 @@ function validDate(y, mo, d, hadYear) {
 
 function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n) }
 
+// Clamps to the last day of the target month: Jan 31 + 1 month is Feb 28 or 29.
+function addMonths(d, n) {
+  var lastDay = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate()
+  return new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), lastDay))
+}
+
 function addUnits(d, n, unit) {
   var u = unit.toLowerCase()
   if (/^(d|days?)$/.test(u)) return addDays(d, n)
   if (/^(w|wks?|weeks?)$/.test(u)) return addDays(d, n * 7)
-  if (/^(m|mos?|months?)$/.test(u)) return new Date(d.getFullYear(), d.getMonth() + n, d.getDate())
+  if (/^(m|mos?|months?)$/.test(u)) return addMonths(d, n)
   if (/^(y|yrs?|years?)$/.test(u)) return new Date(d.getFullYear() + n, d.getMonth(), d.getDate())
   return null
 }

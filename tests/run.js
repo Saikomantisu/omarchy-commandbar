@@ -87,6 +87,9 @@ expect("time", /Colombo/); expect("time in tokyo", /Tokyo/); expect("tokyo time"
 expect("9am to tokyo", "12:30 Tokyo"); expect("11pm to tokyo", "02:30 Tokyo (+1 day)")
 expect("days until dec 25", /^93 days/); expect("today + 45 days", "Sat, 7 Nov 2026"); expect("2026-01-01 to 2026-09-23", /^265 days/); expect("next friday", "Fri, 25 Sep 2026")
 expect("days since jan 1", /^265 days/); expect("in 2 weeks", "Wed, 7 Oct 2026"); expect("until christmas", /^93 days/); expect("dec 25", "Fri, 25 Dec 2026")
+// Month arithmetic stays in the target month when the day doesn't exist there.
+expect("2026-01-31 + 1 month", "Sat, 28 Feb 2026"); expect("2028-01-31 + 1 month", "Tue, 29 Feb 2028"); expect("2026-03-31 - 1 month", "Sat, 28 Feb 2026")
+expect("2026-10-31 + 4 months", "Sun, 28 Feb 2027"); expect("2026-01-31 + 2 months", "Tue, 31 Mar 2026"); expect("2026-01-15 + 1 month", "Sun, 15 Feb 2026")
 expect("g foo bar", "Search Google: foo bar"); expect("g", "Search Google…"); expect("lock", "Lock screen"); expect("lo", "Lock screen")
 // emoji
 expect(":fire", /fire/); expect("emoji thumbs up", /thumbs up/); expect(":", "Type a word after the colon"); expect(":zzqx", null)
