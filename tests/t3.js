@@ -97,6 +97,9 @@ module.exports = function() {
     check("words match where words start", titles(run("t3 ne", some(["Stopped one", "Fix new signup"])).filter(r => r.group === "Threads")) === "Fix new signup")
     check("or anywhere, when nothing starts with it", run("t3 bar", some(["One"]))[0].title === "One") }
   check("a state finds its threads", titles(run("t3 failed")) === "Update packages" && titles(run("t3 settled")) === "Footer colours" && titles(run("t3 working")) === "Speed up the build")
+  check("while you're still typing it, and as the label reads", titles(run("t3 work")) === "Speed up the build" && titles(run("t3 needs you")) === "Pick a database now")
+  { const idle = { threads: [{ name: "p", error: "", threads: [thread("a", "Alpha")] }] }
+    check("a state nothing is in is answered", ["working", "wor", "needs you", "failed", "settled"].map(w => titles(run("t3 " + w, idle))).join("|") === "No threads are working right now|No threads are working right now|No threads need you right now|No failed threads|No settled threads") }
   check("pull requests by number and repository", run("t3 pr 7")[0].run.target.endsWith("/7") && run("t3 pr me/site").length === 1 && run("t3 pr #7")[0].run)
   check("a pull request T3 hasn't looked up yet counts as open", !!run("t3 pr", { threads: [{ name: "x", error: "", threads: [thread("a", "A", { prs: [pr(1, "")] })] }] })[0].run)
   check("prs and limits work too", titles(run("t3 prs")) === titles(run("t3 pr")) && titles(run("t3 limits", { limits })) === titles(run("t3 usage", { limits })))

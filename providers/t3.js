@@ -24,11 +24,11 @@ var RUNNING = /^(queued|preparing|starting|running|waiting)$/
 // In the order they're listed. The labels and tones are T3's own sidebar's, and
 // `words` find every thread in that state ("t3 failed"). ui/T3Status.qml has the colours.
 var GROUPS = [
-  { name: "Needs you", icon: "󰋗", status: { label: "Needs you", tone: "input" }, words: ["needs", "waiting"] },
-  { name: "Working", icon: "󰐌", status: { label: "Working", tone: "working" }, words: ["working", "running"] },
-  { name: "Failed", icon: "󰀨", status: { label: "Failed", tone: "failed" }, words: ["failed"] },
-  { name: "Recent", icon: "󰗠", status: { label: "Completed", tone: "completed" }, words: ["completed", "done"] },
-  { name: "Settled", icon: "󰄲", status: null, words: ["settled"] }
+  { name: "Needs you", icon: "󰋗", status: { label: "Needs you", tone: "input" }, words: ["needs", "you", "waiting"], none: "No threads need you right now" },
+  { name: "Working", icon: "󰐌", status: { label: "Working", tone: "working" }, words: ["working", "running"], none: "No threads are working right now" },
+  { name: "Failed", icon: "󰀨", status: { label: "Failed", tone: "failed" }, words: ["failed"], none: "No failed threads" },
+  { name: "Recent", icon: "󰗠", status: { label: "Completed", tone: "completed" }, words: ["completed", "done"], none: "No completed threads" },
+  { name: "Settled", icon: "󰄲", status: null, words: ["settled"], none: "No settled threads" }
 ]
 
 var SETTLED = 4      // in GROUPS
@@ -104,6 +104,19 @@ function sorted(projects) {
   return out.sort(function(a, b) { return a.group - b.group || b.at - a.at })
 }
 
+// Whether `word` is one of a state's words, or the start of one ("work").
+function isState(words, word) {
+  return words.some(function(s) { return s === word || (word.length >= 3 && s.indexOf(word) === 0) })
+}
+
+// What to say when a search finds nothing. Asking for a state nothing is in
+// isn't a failed search, so it's answered.
+function missText(rest, words) {
+  for (var i = 0; i < GROUPS.length; i++)
+    if (words.every(function(w) { return isState(GROUPS[i].words, w) })) return GROUPS[i].none
+  return "No thread matches \"" + rest + "\""
+}
+
 // Whether `word` is in `hay`, at the start of a word if `starts`.
 function within(hay, word, starts) {
   for (var at = hay.indexOf(word); at !== -1; at = hay.indexOf(word, at + 1))
@@ -117,7 +130,7 @@ function search(items, words, textOf) {
   function having(starts) {
     return items.filter(function(item) {
       var hay = textOf(item).toLowerCase()
-      return words.every(function(w) { return within(hay, w, starts) || (item.states || []).indexOf(w) !== -1 })
+      return words.every(function(w) { return within(hay, w, starts) || isState(item.states || [], w) })
     })
   }
   var hits = having(true)
@@ -298,7 +311,7 @@ var provider = {
       rows.push(problemRow(clean(failed[i]), problems[failed[i]].filter(function(n) { return !!n }).join(", "), failed[i], ctx.apps, 55 - i * 0.01))
     // Nothing found, in the projects that could be read.
     if (!found && loaded.some(function(p) { return !p.error }) && (!offers.length || !rest))
-      rows.push(message(word === "pr" ? (after ? "No open pull request matches \"" + after + "\"" : "No open pull requests") : (rest ? "No thread matches \"" + rest + "\"" : (items.length ? "No active threads" : "No threads yet")), !rest && items.length ? "Type to search your settled ones" : "", 60))
+      rows.push(message(word === "pr" ? (after ? "No open pull request matches \"" + after + "\"" : "No open pull requests") : (rest ? missText(rest, words) : (items.length ? "No active threads" : "No threads yet")), !rest && items.length ? "Type to search your settled ones" : "", 60))
     return rows.concat(offers)
   }
 }
