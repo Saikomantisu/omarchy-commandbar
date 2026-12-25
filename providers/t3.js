@@ -16,7 +16,7 @@
 
 var LIMIT = 30
 var MAX_PROMPT = 8000      // T3 refuses longer prompt links
-var MODE = /^\s*t3\s(.*)$/i
+var MODE = /^\s*t3(?:\s+(.*))?$/i
 var ICON = "󰭹"
 var RUNNING = /^(queued|preparing|starting|running|waiting)$/
 
@@ -37,7 +37,7 @@ var SUBCOMMANDS = [
   { word: "usage", title: "Usage limits", text: "What's left, and when it resets", icon: "󰓅" }
 ]
 
-// "t3 …" is this mode when T3 Code is there and none of your own keyword
+// "t3", alone or with more after it, is this mode when T3 Code is there and none of your own keyword
 // commands is called "t3" (yours wins).
 function isMode(query, keywords, t3) {
   return !!(t3 && t3.installed) && (keywords || []).indexOf("t3") === -1 && MODE.test(query)
@@ -164,6 +164,17 @@ function usageRows(limits, now) {
   return [limits.error ? message("Can't read your limits", clean(limits.error)) : message("No usage limits to show", "None of your T3 Code accounts report any")]
 }
 
+// The desktop app, whatever its package calls it ("T3 Code (Nightly)"). This
+// mode takes over "t3", so the app is one of its actions.
+function appRow(apps, first) {
+  for (var i = 0; i < (apps || []).length; i++) {
+    if (!/^t3 code\b/i.test(apps[i].name)) continue
+    return { title: "Open T3 Code", subtitle: "The app, where you left it", image: apps[i].icon, icon: ICON, group: "Actions", score: first ? 98 : 50.5,
+             copy: "", actionLabel: "Open", run: { kind: "app", target: apps[i].id } }
+  }
+  return null
+}
+
 function projectsOf(ctx) {
   var list = ctx.settings && ctx.settings.projects
   return (Array.isArray(list) ? list : []).filter(function(p) { return typeof p === "string" && p.trim() !== "" })
@@ -181,9 +192,8 @@ var provider = {
   icon: ICON,
   commands: function(ctx) {
     if (!isMode("t3 ", ctx.keywords, ctx.t3)) return []
-    // Titles don't start with "T3", which would rank them above the app itself.
     return [
-      { title: "Search T3 Code threads", keywords: "t3 agent sessions", text: "Search your threads, waiting ones first", complete: "t3 " },
+      { title: "Search T3 Code threads", keywords: "t3 agent sessions", text: "Search your threads, waiting ones first", complete: "t3" },
       { title: "New T3 Code thread", keywords: "t3 new agent prompt draft", text: "Opens your prompt as a draft", complete: "t3 new " },
       { title: "Show T3 Code usage limits", keywords: "t3 usage quota claude codex", text: "What's left, and when it resets", complete: "t3 usage" },
       { title: "Open T3 Code pull requests", keywords: "t3 pr prs github", text: "Open ones from your threads", complete: "t3 pr" }
@@ -192,18 +202,14 @@ var provider = {
   help: function(ctx) {
     if (!isMode("t3 ", ctx.keywords, ctx.t3)) return []
     return [{ id: "t3", title: "T3 Code", about: "Jump to a thread, start one, or check your limits",
-              examples: [{ q: "t3 ", note: "Your threads, the ones waiting on you first" },
+              examples: [{ q: "t3", note: "Your threads, the ones waiting on you first" },
                          { q: "t3 new ", note: "Opens your prompt as a draft. Nothing runs until you send it" },
                          { q: "t3 pr", note: "Open pull requests from your threads" },
                          { q: "t3 usage", note: "What's left of your limits, and when they reset" }] }]
   },
   match: function(query, ctx) {
-    // "t3" alone: the engine leaves out a command you've typed the prefix of,
-    // so the way in is offered here, below the app itself.
-    if (/^\s*t3$/i.test(query) && isMode("t3 ", ctx.keywords, ctx.t3))
-      return [{ title: "Search T3 Code threads", subtitle: "Search your threads, waiting ones first", icon: ICON, group: "Commands", score: 62.5, copy: "", complete: "t3 " }]
     if (!isMode(query, ctx.keywords, ctx.t3)) return []
-    var rest = query.match(MODE)[1].trim()
+    var rest = (query.match(MODE)[1] || "").trim()
     var sub = rest.match(/^(new|pr|usage)(?:\s+(.*))?$/i)
     var word = sub ? sub[1].toLowerCase() : "", after = sub && sub[2] ? sub[2] : ""
     var now = ctx.now().getTime()
@@ -227,6 +233,13 @@ var provider = {
     var offers = word ? [] : SUBCOMMANDS.filter(function(s) { return s.word.indexOf(rest.toLowerCase()) === 0 }).map(function(s, n) {
       return { title: s.title, subtitle: s.text, icon: s.icon, group: "Actions", score: 50 - n * 0.01, copy: "", complete: "t3 " + s.word + (s.word === "new" ? " " : "") }
     })
+
+    // "t3", "t3 op" and "t3 code" offer the app; spelled out, it comes first.
+    var typed = rest.toLowerCase()
+    if (!word && ("open".indexOf(typed) === 0 || "code".indexOf(typed) === 0)) {
+      var app = appRow(ctx.apps, typed === "open" || typed === "code")
+      if (app) offers.unshift(app)
+    }
 
     if (!projects.length) return [setupRow()].concat(offers)
     if (!loaded) return [message("Reading your threads…", "", 60)].concat(offers)

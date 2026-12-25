@@ -78,19 +78,24 @@ module.exports = function() {
   check("one problem is said once, for every project", (r => r.length === 1 && r[0].title === "T3 Code isn't running" && r[0].subtitle === "a, b")(run("t3 x", { threads: down })))
 
   check("one bad project doesn't hide that the others have nothing", titles(run("t3 pr zzz", { threads: projects.concat(down[0]) })) === 'No open pull request matches "zzz"|T3 Code isn\'t running')
-  { const app = { id: "t3code", name: "T3 Code", generic: "", comment: "", keywords: [], icon: "t3code", actions: [] }
-    check("typing t3 and Enter still opens the app", (r => r[0].provider === "apps" && r[1].title === "Search T3 Code threads")(run("t3", {}, config, { apps: [app] }))) }
+  { const apps = [{ id: "t3code", name: "T3 Code (Nightly)", generic: "", comment: "", keywords: [], icon: "t3code", actions: [] }]
+    const at = x => run(x, {}, config, { apps }), has = r => r.title === "Open T3 Code" && r.run.kind === "app" && r.run.target === "t3code"
+    check("t3 alone lists the same as t3 and a space", titles(at("t3")) === titles(at("t3 ")) && at("t3")[0].title === "Pick a database now")
+    check("opening the app leads the actions", has(at("t3").filter(r => r.group === "Actions")[0]) && at("t3").filter(has).length === 1)
+    check("\"t3 code\" and \"t3 open\" put it first", has(at("t3 code")[0]) && has(at("t3 open")[0]) && !at("t3 footer").some(has))
+    check("no desktop app, no row", !run("t3").some(has))
+    check("other words starting with t3 are left alone", !run("t3x").some(r => r.run && r.run.kind === "t3")) }
 
   // when it's asked, and when it steps aside
   { let asked = [], hooks = { requestT3Threads: p => asked.push(p.join()), requestT3Limits: () => asked.push("limits") }
-    for (const x of ["t", "t3", "footer", "?", "?t3", "? thread"]) run(x, {}, config, hooks)
+    for (const x of ["t", "t3x", "footer", "?", "?t3", "? thread"]) run(x, {}, config, hooks)
     check("T3 is never asked outside the mode, or by help", asked.length === 0)
     run("t3 ", {}, config, hooks); run("t3 usage", {}, config, hooks)
     check("only what's shown is asked for", asked.join("|") === "~/Code/site|limits") }
   const chip = (x, installed, cfg) => (Engine.mode(x, cfg || config, { t3: { installed } }) || {}).label
-  check("the chip", chip("t3 x", true) === "T3 Code" && !chip("t3", true) && !chip("t3 x", false))
+  check("the chip", chip("t3 x", true) === "T3 Code" && chip("t3", true) === "T3 Code" && !chip("t3x", true) && !chip("t3 x", false))
   check("without T3 Code there's no sign of it", !run("t3 x", { installed: false }).some(r => r.provider === "t3") && !/T3/.test(titles(run("t3", { installed: false }))) && !/T3/.test(titles(run("?", { installed: false }))))
-  check("found by name, and in help", titles(run("t3")).split("|")[0] === "Search T3 Code threads" && /T3 Code/.test(titles(run("?"))) && run("?t3").length === 4)
+  check("found by name, and in help", /Search T3 Code threads/.test(titles(run("threads"))) && /T3 Code/.test(titles(run("?"))) && run("?t3").length === 4)
   const own = Engine.deepMerge(config, { commands: [{ keyword: "t3", title: "Mine", open: "https://example.com/?q={q}" }] })
   check("your own t3 command wins", !run("t3 x", {}, own).some(r => r.provider === "t3") && chip("t3 x", true, own) === "Mine")
   check("off when it isn't in providers", !run("t3 x", {}, Engine.deepMerge(config, { providers: ["math"] })).length)

@@ -53,7 +53,7 @@ Then press **Super + Period** to open it. Everything it needs comes with Omarchy
 | Clipboard history | `v` for everything you copied, `v invoice` to search it (see below) |
 | UUIDs, hashes, encoding | `uuid`, `sha256 hello`, `base64 hello` |
 | Your AI agent | `ai why is my wifi slow` |
-| [T3 Code](https://github.com/pingdotgg/t3code) threads | `t3 ` for the ones waiting on you, `t3 new fix the footer` (see below) |
+| [T3 Code](https://github.com/pingdotgg/t3code) threads | `t3` for the ones waiting on you, `t3 new fix the footer` (see below) |
 | Keyword commands | `g …`, `yt …`, or your own |
 
 Type `?` in the bar for help and examples for every feature.
@@ -83,8 +83,9 @@ Shows up only when the `t3` command is installed. List the projects whose thread
 
 | Type | What you get |
 |------|--------------|
-| `t3 ` | Your threads: waiting on you first, then working, failed and recent, with their provider's logo. Settled ones are left out |
+| `t3` | Your threads: waiting on you first, then working, failed and recent, with their provider's logo. Settled ones are left out |
 | `t3 footer` | Threads with that in the title or project, settled ones too. Enter opens it in the desktop app |
+| `t3 code` | Opens the desktop app |
 | `t3 new fix the footer` | A draft with that prompt. Nothing runs until you send it |
 | `t3 pr` | Open pull requests from your threads |
 | `t3 usage` | What's left of your subscription limits, and when they reset. The line on each bar is where even spending would be |
@@ -120,7 +121,7 @@ To keep bookmarks out of normal search and show them only after `b `, set `"book
 - A typed web address opens only when you press Enter, and only `http` and `https` addresses open.
 - Bookmarks come from your default browser's profile folder, and only `http` and `https` ones are listed. The list is kept in `~/.cache/omarchy-commandbar/bookmarks.json` and read again only when the browser's bookmark files change. Firefox-family bookmarks are read from a copy made in `~/.cache/omarchy-commandbar/` and removed straight after, even if reading it fails. At most 20,000 bookmarks are listed, and a profile is left out when its bookmark file is over 32 MB (256 MB for Firefox-family browsers, whose file also holds the history).
 - Clipboard history is read from Omarchy's own file and never changed. Nothing is recorded by the bar itself, and copies that a password manager marks as secret don't show up, because Omarchy skips them. Clips are shown as plain text with control and hidden characters taken out, and the preview says when an entry holds hidden characters. A clip is pasted only through `wl-copy`'s input, never a command line. Links open only when they are plain `http`, `https` or `mailto` addresses, a copied file is never opened or run, only its folder is shown, and images are previewed only from Omarchy's own image folder. Pins are copies kept in `~/.cache/omarchy-commandbar/clipboard-pins.json`, readable only by you.
-- T3 Code threads and limits are read with its own `t3` command, only while a `t3 ` search is on screen and at most every 10 seconds. The bar never sends a thread anything. `t3 new` hands your prompt to the T3 Code app as a draft, and pull requests open only when they are `https` addresses.
+- T3 Code threads and limits are read with its own `t3` command, only while a `t3` search is on screen and at most every 10 seconds. The bar never sends a thread anything. `t3 new` hands your prompt to the T3 Code app as a draft, and pull requests open only when they are `https` addresses.
 - It writes only to `~/.cache/omarchy-commandbar/` and never changes your Hyprland or Omarchy config files.
 - Its hotkey is set in the running Hyprland and removed with the plugin.
 
