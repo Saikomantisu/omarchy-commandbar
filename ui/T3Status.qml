@@ -7,11 +7,12 @@ Row {
   required property var bar
   property var value: null          // { label, tone }
   property bool selected: false
-  // T3's own colours, for a dark and a light background.
+  // T3's own colours on a dark background, and a shade darker than T3's on a
+  // light one, where small text needs it to be readable.
   readonly property bool dark: bar.background.hslLightness < 0.5
   readonly property var tones: dark
     ? { working: "#7dd3fc", input: "#a5b4fc", failed: "#fca5a5", completed: "#6ee7b7" }
-    : { working: "#0284c7", input: "#4f46e5", failed: "#dc2626", completed: "#059669" }
+    : { working: "#0369a1", input: "#4f46e5", failed: "#b91c1c", completed: "#047857" }
   readonly property color tone: (value && tones[value.tone]) || Util.alpha(bar.foreground, 0.5)
 
   visible: !!value

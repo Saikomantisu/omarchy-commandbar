@@ -38,7 +38,7 @@ Rectangle {
   Image {
     visible: tileRoot.hasLogo
     anchors.centerIn: parent
-    width: Math.round(tileRoot.size * 0.56)
+    width: 2 * Math.round(tileRoot.size * 0.28)      // even, so it can sit in the middle
     height: width
     sourceSize.width: width * 2
     sourceSize.height: height * 2

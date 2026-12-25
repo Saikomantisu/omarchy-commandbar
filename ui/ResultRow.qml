@@ -119,6 +119,7 @@ Item {
       id: meter
       value: rowItem.modelData.meter || null
       foreground: rowItem.selected ? rowItem.bar.selectedText : rowItem.bar.foreground
+      background: rowItem.selected ? Qt.tint(rowItem.bar.background, rowItem.bar.selectedBackground) : rowItem.bar.background
       anchors.right: quickKey.visible ? quickKey.left : parent.right
       anchors.rightMargin: Style.spacing.lg
       anchors.verticalCenter: parent.verticalCenter

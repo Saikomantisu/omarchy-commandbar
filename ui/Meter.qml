@@ -7,6 +7,7 @@ Item {
   id: meter
   property var value: null          // { left, pace, color }: percent, percent or -1, "#rrggbb" or ""
   property color foreground: "white"
+  property color background: "black"   // what the row is drawn on
   readonly property real share: value ? Math.max(0, Math.min(100, value.left)) : 0
   visible: !!value
   height: Style.space(14)
@@ -26,7 +27,17 @@ Item {
     }
   }
 
+  // A gap around the line, so it shows on a bar of its own colour.
   Rectangle {
+    visible: line.visible
+    anchors.centerIn: line
+    width: line.width + Style.space(4)
+    height: Style.space(6)
+    color: meter.background
+  }
+
+  Rectangle {
+    id: line
     visible: !!meter.value && meter.value.pace >= 0
     x: meter.value ? Math.max(0, Math.min(meter.width - width, meter.width * meter.value.pace / 100 - width / 2)) : 0
     width: Math.max(2, Style.space(2))

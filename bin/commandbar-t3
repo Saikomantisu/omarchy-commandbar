@@ -22,7 +22,7 @@ LINK = re.compile(r"t3code://(threads/[0-9A-Za-z-]+/[0-9A-Za-z_-]+|new\?prompt=[
 
 def find_t3():
     # The shell's PATH may leave out ~/.local/bin, where `t3 install` puts it.
-    return shutil.which("t3") or shutil.which("t3", path=os.path.expanduser("~/.local/bin"))
+    return shutil.which("t3") or shutil.which("t3", path=os.path.expanduser("~/.local/bin") + ":" + os.path.expanduser("~/bin"))
 
 
 def call(*args):
@@ -42,9 +42,15 @@ def call(*args):
             return json.loads(done.stdout), ""
         except ValueError:
             pass
-    text = (done.stderr.decode("utf-8", "replace").strip() or done.stdout.decode("utf-8", "replace").strip()).split("\n")[0]
-    if "running T3 Code server" in text:
+    text = (done.stderr.decode("utf-8", "replace").strip() or done.stdout.decode("utf-8", "replace").strip())
+    # Versions without a command print help and the reason, over several lines.
+    if re.search(r"Unexpected positional argument|Unknown subcommand", text):
+        return None, "This needs a newer T3 Code"
+    if re.search(r"No running T3 Code server|requires a running T3 Code server", text):
         return None, "T3 Code isn't running"
+    if "No T3 Code project matches" in text:
+        return None, 'Not a T3 Code project. Check "projects" in commandbar.json'
+    text = text.split("\n")[0]
     if done.returncode == 0 or not text:
         return None, "T3 Code gave an answer the bar can't read"
     return None, text[:200]
@@ -111,7 +117,7 @@ def open_link(link):
     try:
         opener.wait(10)      # returns at once when the app is already running
     except subprocess.TimeoutExpired:
-        pass                 # it started the app and is still running it
+        return 0             # it is starting the app, which gets focus by itself; you may have moved on
     # Wayland doesn't let the app raise itself: the Lua form first, then the classic one.
     if run_quiet("hyprctl", "dispatch", 'hl.dsp.focus({ window = "class:%s" })' % WINDOW_CLASS) != "ok":
         run_quiet("hyprctl", "dispatch", "focuswindow", "class:" + WINDOW_CLASS)

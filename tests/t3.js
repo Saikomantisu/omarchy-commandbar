@@ -29,8 +29,8 @@ module.exports = function() {
 
   // threads
   const all = run("t3 ").filter(r => r.group !== "Actions")
-  check("needs you, working, failed, recent; settled ones are put away", all.map(r => r.section).join("|") === "Needs you|Working|Failed|Recent")
-  check("a row says its project and age", all[1].subtitle === "site · 2h ago")
+  check("needs you, working, failed, recent; settled ones are put away", titles(all) === "Pick a database now|Speed up the build|Update packages|Redesign the footer" && all[0].section === "Threads")
+  check("a row says its project and age", all[1].subtitle === "2h ago · site")
   check("statuses use T3's labels", all.map(r => r.status ? r.status.label + ":" + r.status.tone : "-").join("|") === "Needs you:input|Working:working|Failed:failed|Completed:completed")
   check("a stopped run isn't called completed", run("t3 x", { threads: [{ name: "p", error: "", threads: [thread("x", "x", { status: "interrupted" })] }] })[0].status === null)
   { const Logos = load(P + "lib/T3Logos.js")
@@ -64,15 +64,15 @@ module.exports = function() {
   const limits = { error: "", accounts: [{ name: "Claude", provider: "claudeAgent", checkedAt: "2026-12-25T11:55:00Z", windows: [
     { label: "Session", remaining: 56, resetsAt: "2026-12-25T14:10:00Z", minutes: 300 }, { label: "Weekly", remaining: 0, resetsAt: "" }, { label: "Odd", remaining: null }] }] }
   const use = run("t3 usage", { limits })
-  check("usage shows what's left and the reset", use[0].title === "Session: 56% left" && use[0].subtitle === "Resets in 2h 10m · Checked 5m ago" && use[0].section === "Claude")
+  check("usage shows what's left and the reset", use[0].title === "56% left · Session" && use[0].subtitle === "Resets in 2h 10m · Checked 5m ago" && use[0].section === "Claude")
   check("usage has the logo, and a bar with where even spending would be", use[0].logo === "claudeAgent" && JSON.stringify(use[0].meter) === '{"left":56,"pace":43,"color":"#d97757"}' && use[1].meter.pace === -1)
-  check("0% left and no reset time still show; no number doesn't", use.length === 2 && use[1].title === "Weekly: 0% left" && use[1].subtitle === "Checked 5m ago")
+  check("0% left and no reset time still show; no number doesn't", use.length === 2 && use[1].title === "0% left · Weekly" && use[1].subtitle === "")
   check("usage says why it can't", run("t3 usage", { limits: { error: "T3 Code isn't running", accounts: [] } })[0].subtitle === "T3 Code isn't running")
   check("a thread can still be searched by a title starting with usage", titles(run("t3 usage footer")) === 'No thread matches "usage footer"')
 
   // loading, setup and errors
   check("says it's reading", run("t3 ", { threads: null })[0].title === "Reading your threads…" && run("t3 usage")[0].title === "Reading your limits…")
-  check("no projects: how to add them", (r => r.title === "Add your T3 Code projects" && /"projects"/.test(r.copy))(run("t3 ", {}, defaults)[0]))
+  check("no projects: how to add them", (r => r.title === "Add your T3 Code projects" && Engine.parseJsonc(r.copy).t3.projects.length === 1)(run("t3 ", {}, defaults)[0]))
   check("no projects: new and usage still work", !!run("t3 new hi", {}, defaults)[0].run && run("t3 usage", { limits }, defaults).length === 2)
   const down = [{ name: "a", error: "T3 Code isn't running", threads: [] }, { name: "b", error: "T3 Code isn't running", threads: [] }]
   check("one problem is said once, for every project", (r => r.length === 1 && r[0].title === "T3 Code isn't running" && r[0].subtitle === "a, b")(run("t3 x", { threads: down })))
@@ -86,12 +86,35 @@ module.exports = function() {
     check("no desktop app, no row", !run("t3").some(has))
     check("other words starting with t3 are left alone", !run("t3x").some(r => r.run && r.run.kind === "t3")) }
 
+  check("a search that finds something leaves problems out", titles(run("t3 footer", { threads: projects.concat(down[0]) })) === "Redesign the footer|Footer colours")
+  check("one project can be a plain string", run("t3", {}, Engine.deepMerge(config, { t3: { projects: "~/Code/site" } }))[0].title === "Pick a database now")
+  check("a broken settings file is said, not hidden", /mistake in commandbar\.json/.test(run("t3", {}, defaults, { configError: "SyntaxError: x" })[0].title))
+  { const apps = [{ id: "t3code", name: "T3 Code", generic: "", comment: "", keywords: [], icon: "", actions: [] }], opens = r => r.run.kind === "app" && r.actionLabel === "Open T3 Code"
+    check("T3 closed: Enter opens it", opens(run("t3 x", { threads: down }, config, { apps })[0]) && opens(run("t3 usage", { limits: { error: "T3 Code isn't running", accounts: [] } }, config, { apps })[0])) }
+
+  // search
+  { const some = names => ({ threads: [{ name: "commandbar", error: "", threads: names.map((n, i) => thread("n" + i, n)) }] })
+    check("words match where words start", titles(run("t3 ne", some(["Stopped one", "Fix new signup"])).filter(r => r.group === "Threads")) === "Fix new signup")
+    check("or anywhere, when nothing starts with it", run("t3 bar", some(["One"]))[0].title === "One") }
+  check("a state finds its threads", titles(run("t3 failed")) === "Update packages" && titles(run("t3 settled")) === "Footer colours" && titles(run("t3 working")) === "Speed up the build")
+  check("pull requests by number and repository", run("t3 pr 7")[0].run.target.endsWith("/7") && run("t3 pr me/site").length === 1 && run("t3 pr #7")[0].run)
+  check("a pull request T3 hasn't looked up yet counts as open", !!run("t3 pr", { threads: [{ name: "x", error: "", threads: [thread("a", "A", { prs: [pr(1, "")] })] }] })[0].run)
+  check("prs and limits work too", titles(run("t3 prs")) === titles(run("t3 pr")) && titles(run("t3 limits", { limits })) === titles(run("t3 usage", { limits })))
+
+  // a refresh keeps what Enter does
+  { const before = run("t3"), more = run("t3", { threads: [{ name: "site", error: "", threads: [thread("first", "Newly waiting", { waiting: true, updatedAt: "2026-12-25T11:59:00Z" })].concat(projects[0].threads) }] })
+    const kept = row => more[Engine.sameRow(more, row)].title
+    check("refresh: the top thread stays selected", more[0].title === "Newly waiting" && kept(before[0]) === before[0].title)
+    check("refresh: so does an action", kept(before.find(r => r.title === "Usage limits")) === "Usage limits")
+    check("refresh: from \"Reading…\" or a thread that's gone, the top", kept(run("t3", { threads: null })[0]) === "Newly waiting" && kept({ run: { target: "gone" } }) === "Newly waiting" && Engine.sameRow([], before[0]) === 0) }
+
   // when it's asked, and when it steps aside
   { let asked = [], hooks = { requestT3Threads: p => asked.push(p.join()), requestT3Limits: () => asked.push("limits") }
     for (const x of ["t", "t3x", "footer", "?", "?t3", "? thread"]) run(x, {}, config, hooks)
     check("T3 is never asked outside the mode, or by help", asked.length === 0)
     run("t3 ", {}, config, hooks); run("t3 usage", {}, config, hooks)
-    check("only what's shown is asked for", asked.join("|") === "~/Code/site|limits") }
+    check("only what's shown is asked for", asked.join("|") === "~/Code/site|limits")
+    asked = []; run("t3 new a long prompt", {}, config, hooks); check("typing a prompt doesn't read the projects again", asked.length === 0) }
   const chip = (x, installed, cfg) => (Engine.mode(x, cfg || config, { t3: { installed } }) || {}).label
   check("the chip", chip("t3 x", true) === "T3 Code" && chip("t3", true) === "T3 Code" && !chip("t3x", true) && !chip("t3 x", false))
   check("without T3 Code there's no sign of it", !run("t3 x", { installed: false }).some(r => r.provider === "t3") && !/T3/.test(titles(run("t3", { installed: false }))) && !/T3/.test(titles(run("?", { installed: false }))))
@@ -123,13 +146,17 @@ esac`)
   { const r = helper(["threads", "~/Code/site/", "/down", "/nope", "/odd", "--help; touch " + home + "/pwned", "/nope"]), got = JSON.parse(r.stdout).projects
     check("helper: ~ is your home, and the name is the folder's", got[0].name === "site" && read("calls").includes("--project=" + home + "/Code/site/ --json"))
     check("helper: only the fields shown are passed on", got[0].threads.length === 1 && got[0].threads[0].waiting === true && !/s3cret/.test(r.stdout))
-    check("helper: each project's problem in words", got.slice(1, 4).map(p => p.error).join("|") === "T3 Code isn't running|No T3 Code project matches 'nope'.|T3 Code gave an answer the bar can't read")
+    check("helper: each project's problem in words", got.slice(1, 4).map(p => p.error).join("|") === "T3 Code isn't running|Not a T3 Code project. Check \"projects\" in commandbar.json|T3 Code gave an answer the bar can't read")
     check("helper: a repeated project is asked once", got.length === 5)
     check("helper: a project name is never an option or a command", read("calls").includes("--project=--help; touch") && !fs.existsSync(home + "/pwned")) }
   { const r = helper(["limits"]), got = JSON.parse(r.stdout)
     check("helper: limits, without your email", got.accounts[0].windows[0].remaining === 5 && got.accounts[1].windows.length === 0 && !/example\.com/.test(r.stdout))
     fs.writeFileSync(home + "/limits.json", '{"accounts":["x"]}')
     check("helper: limits in a new shape say so", /can't read/.test(JSON.parse(helper(["limits"]).stdout).error)) }
+  stub("t3", 'printf "DESCRIPTION\\n  Run T3\\n\\nERROR\\n  Unexpected positional argument: usage\\n" >&2; exit 1')
+  check("helper: a T3 Code without the command says so", JSON.parse(helper(["limits"]).stdout).error === "This needs a newer T3 Code")
+  stub("t3", 'echo "Could not read usage from the running T3 Code server. Check that it is up to date." >&2; exit 1')
+  check("helper: a server that can't answer isn't called closed", /^Could not read usage/.test(JSON.parse(helper(["limits"]).stdout).error))
   stub("xdg-open", 'printf %s "$1" > "$OUT/opened"')
   stub("hyprctl", 'printf "%s\\n" "$*" >> "$OUT/hypr"; echo ok')
   stub("notify-send", 'printf %s "$*" > "$OUT/notified"')

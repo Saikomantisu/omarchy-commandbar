@@ -31,6 +31,7 @@ Item {
 
   property var defaultConfig: ({})
   property var userConfig: ({})
+  property string configError: ""   // why the user's file can't be read
   readonly property var config: Engine.deepMerge(defaultConfig, userConfig)
 
   property var emojis: []           // Omarchy's emojis.json: [{ e, k }]
@@ -166,6 +167,7 @@ Item {
       launches: apps.launches,
       agent: agent.name,
       t3: { installed: t3.installed, threads: t3.threads, limits: t3.limits },
+      configError: root.configError,
       files: files.result,
       folder: files.folder,
       clipboard: clipboard.history,
@@ -205,18 +207,21 @@ Item {
     }
   }
 
-  // T3 threads were read again: stay on the row you moved to, though others
-  // may have moved around it.
+  // T3 answered again: Enter still does what the selected row says.
   function refreshT3() {
-    var run = root.selectedIndex > 0 && root.selectedRow ? root.selectedRow.run : null
-    root.refresh()
-    if (!root.opened || !run) return
-    for (var i = 0; i < root.rows.length; i++) {
-      if (!root.rows[i].run || root.rows[i].run.target !== run.target) continue
-      root.selectedIndex = i
-      list.positionViewAtIndex(i, ListView.Contain)
-      return
-    }
+    if (!root.opened) return
+    var before = root.selectedRow
+    root.recompute()
+    root.selectedIndex = Engine.sameRow(root.rows, before)
+    if (root.rows.length > 0) list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
+  }
+
+  // Threads and limits change while you look at them.
+  Timer {
+    interval: 30000
+    repeat: true
+    running: root.opened && !!root.mode && root.mode.id === "t3"
+    onTriggered: root.refreshT3()
   }
 
   function move(delta) {
@@ -386,11 +391,11 @@ Item {
     watchChanges: true
     printErrors: false
     onLoaded: {
-      try { root.userConfig = Engine.parseJsonc(text()) }
-      catch (e) { console.warn("commandbar: bad " + root.userConfigPath + ": " + e); root.userConfig = ({}) }
+      try { root.userConfig = Engine.parseJsonc(text()); root.configError = "" }
+      catch (e) { console.warn("commandbar: bad " + root.userConfigPath + ": " + e); root.configError = String(e); root.userConfig = ({}) }
       root.configLoaded()
     }
-    onLoadFailed: { root.userConfig = ({}); root.configLoaded() }
+    onLoadFailed: { root.userConfig = ({}); root.configError = ""; root.configLoaded() }
     onFileChanged: reload()
   }
 

@@ -7,7 +7,7 @@
 <p align="center">
   <b>A Spotlight-style command bar for Omarchy.</b><br>
   Open apps, switch windows, find files, do maths, convert currencies and units, check time zones,
-  find emoji and symbols, paste from your clipboard history, quit processes and ask your AI agent, all from <b>Super + Period</b>.
+  find emoji and symbols, paste from your clipboard history, quit processes, ask your AI agent and jump to your T3 Code threads, all from <b>Super + Period</b>.
 </p>
 
 <p align="center">
@@ -75,7 +75,9 @@ Deleting entries stays in Omarchy's own clipboard panel on Super + Ctrl + V. Pin
 
 ### T3 Code
 
-Shows up only when the `t3` command is installed. List the projects whose threads you want in your [settings](#configure):
+Needs T3 Code 0.1.16 or later and its `t3` command, and stays hidden without the command. `t3 usage` needs a version after 0.1.17, which for now means a nightly. If you have your own `"providers"` list, add `"t3"` to it.
+
+List the projects whose threads you want in your [settings](#configure). Each has to be a project in T3 Code already:
 
 ```jsonc
 { "t3": { "projects": ["~/Code/my-app", "~/Code/my-site"] } }
@@ -85,16 +87,19 @@ Shows up only when the `t3` command is installed. List the projects whose thread
 |------|--------------|
 | `t3` | Your threads: waiting on you first, then working, failed and recent, with their provider's logo. Settled ones are left out |
 | `t3 footer` | Threads with that in the title or project, settled ones too. Enter opens it in the desktop app |
+| `t3 failed` | Every thread in that state: `needs`, `working`, `failed`, `completed` or `settled` |
 | `t3 code` | Opens the desktop app |
 | `t3 new fix the footer` | A draft with that prompt. Nothing runs until you send it |
-| `t3 pr` | Open pull requests from your threads |
+| `t3 pr` | Open pull requests from your threads, `t3 pr 12` to find one |
 | `t3 usage` | What's left of your subscription limits, and when they reset. The line on each bar is where even spending would be |
+
+Command Bar is unofficial. It isn't affiliated with, endorsed by or maintained by T3 Tools. The provider logos come from [T3 Code's source](https://github.com/pingdotgg/t3code) ([licence](assets/t3/LICENSE)) and belong to their owners.
 
 ## Why Command Bar
 
 Omarchy already has an emoji picker, a calculator and an agent picker, each on its own key. I wanted one key for all of that, plus currency, time zones, units, windows and killing processes. Command Bar is that key. It sits on Super + Period, leaves the menu on Super + Space alone and needs nothing Omarchy doesn't already ship.
 
-It isn't going anywhere. It has tests, and each release goes through the Omarchy marketplace's verification before it shows up there. There have been eight releases since 1.0 on 24 September.
+It isn't going anywhere. It has tests, and each release goes through the Omarchy marketplace's verification before it shows up there. There have been nine releases since 1.0 on 24 September.
 
 If you'd rather replace the Omarchy menu itself, [Keystroke](https://github.com/evindor/keystroke) does that.
 
@@ -116,7 +121,7 @@ To keep bookmarks out of normal search and show them only after `b `, set `"book
 
 ## Privacy
 
-- The only network request is for exchange rates, at most once a day. What you type isn't sent anywhere, except web keyword searches like `g` and prompts you give your agent with `ai`.
+- The only network request is for exchange rates, at most once a day. What you type isn't sent anywhere, except web keyword searches like `g`, prompts you give your agent with `ai`, and drafts you open in T3 Code with `t3 new`.
 - File search and browsing run `fd` only while files are on screen. They read file names, not their contents. Searching by name covers your home folder and leaves out hidden files; browsing lists the folder you type.
 - A typed web address opens only when you press Enter, and only `http` and `https` addresses open.
 - Bookmarks come from your default browser's profile folder, and only `http` and `https` ones are listed. The list is kept in `~/.cache/omarchy-commandbar/bookmarks.json` and read again only when the browser's bookmark files change. Firefox-family bookmarks are read from a copy made in `~/.cache/omarchy-commandbar/` and removed straight after, even if reading it fails. At most 20,000 bookmarks are listed, and a profile is left out when its bookmark file is over 32 MB (256 MB for Firefox-family browsers, whose file also holds the history).

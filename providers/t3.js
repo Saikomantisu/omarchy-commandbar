@@ -18,15 +18,17 @@ var LIMIT = 30
 var MAX_PROMPT = 8000      // T3 refuses longer prompt links
 var MODE = /^\s*t3(?:\s+(.*))?$/i
 var ICON = "󰭹"
+var CLOSED = "T3 Code isn't running"      // as bin/commandbar-t3 says it
 var RUNNING = /^(queued|preparing|starting|running|waiting)$/
 
-// The labels and tones T3's own sidebar uses. ui/T3Status.qml has the colours.
+// In the order they're listed. The labels and tones are T3's own sidebar's, and
+// `words` find every thread in that state ("t3 failed"). ui/T3Status.qml has the colours.
 var GROUPS = [
-  { name: "Needs you", icon: "󰋗", status: { label: "Needs you", tone: "input" } },
-  { name: "Working", icon: "󰐌", status: { label: "Working", tone: "working" } },
-  { name: "Failed", icon: "󰀨", status: { label: "Failed", tone: "failed" } },
-  { name: "Recent", icon: "󰗠", status: { label: "Completed", tone: "completed" } },
-  { name: "Settled", icon: "󰄲", status: null }
+  { name: "Needs you", icon: "󰋗", status: { label: "Needs you", tone: "input" }, words: ["needs", "waiting"] },
+  { name: "Working", icon: "󰐌", status: { label: "Working", tone: "working" }, words: ["working", "running"] },
+  { name: "Failed", icon: "󰀨", status: { label: "Failed", tone: "failed" }, words: ["failed"] },
+  { name: "Recent", icon: "󰗠", status: { label: "Completed", tone: "completed" }, words: ["completed", "done"] },
+  { name: "Settled", icon: "󰄲", status: null, words: ["settled"] }
 ]
 
 var SETTLED = 4      // in GROUPS
@@ -79,24 +81,47 @@ function groupOf(t) {
 }
 
 // Every thread once, most pressing group first, newest first within it.
+// Worked out once per answer from T3, not on every key: services/T3.qml puts a
+// new list in place of the old one, so a different list starts this over.
+var known = { projects: null, items: [] }
 function listed(projects) {
+  if (known.projects !== projects) known = { projects: projects, items: sorted(projects) }
+  return known.items
+}
+
+function sorted(projects) {
   var out = [], seen = {}
   for (var i = 0; i < projects.length; i++) {
     var list = projects[i].threads || []
     for (var j = 0; j < list.length; j++) {
-      var link = appLink(list[j].link)
+      var link = appLink(list[j].link), g = GROUPS[groupOf(list[j])]
       if (!link || seen[link]) continue      // two paths can be one project
       seen[link] = true
-      out.push({ t: list[j], link: link, project: clean(projects[i].name), title: clean(list[j].title) || "Untitled", group: groupOf(list[j]), at: millis(list[j].updatedAt) })
+      out.push({ t: list[j], link: link, project: clean(projects[i].name), title: clean(list[j].title) || "Untitled", group: groupOf(list[j]),
+                 states: g.words, at: millis(list[j].updatedAt) })
     }
   }
   return out.sort(function(a, b) { return a.group - b.group || b.at - a.at })
 }
 
-// Every word appears somewhere in the title or the project's name.
-function matches(item, words) {
-  var hay = (item.title + " " + item.project).toLowerCase()
-  return words.every(function(w) { return hay.indexOf(w) !== -1 })
+// Whether `word` is in `hay`, at the start of a word if `starts`.
+function within(hay, word, starts) {
+  for (var at = hay.indexOf(word); at !== -1; at = hay.indexOf(word, at + 1))
+    if (!starts || at === 0 || !/[a-z0-9]/.test(hay[at - 1])) return true
+  return false
+}
+
+// The items that have every word, where words start if any do ("new" isn't in
+// "renew"), else anywhere ("bar" is in "commandbar"). `textOf` is what's searched.
+function search(items, words, textOf) {
+  function having(starts) {
+    return items.filter(function(item) {
+      var hay = textOf(item).toLowerCase()
+      return words.every(function(w) { return within(hay, w, starts) || (item.states || []).indexOf(w) !== -1 })
+    })
+  }
+  var hits = having(true)
+  return hits.length ? hits : having(false)
 }
 
 function joined(parts) { return parts.filter(function(p) { return !!p }).join(" · ") }
@@ -108,28 +133,39 @@ function threadRows(items, now, score) {
     var g = GROUPS[item.group]
     // A run you stopped didn't complete.
     var status = item.group === 3 && item.t.status !== "completed" ? null : g.status
-    return { title: item.title, subtitle: joined([item.project, ago(item.t.updatedAt, now)]), icon: g.icon, group: g.name, status: status, logo: logoOf(item.t),
+    return { title: item.title, subtitle: joined([ago(item.t.updatedAt, now), item.project]), icon: g.icon,
+             group: item.group === SETTLED ? g.name : "Threads", status: status, logo: logoOf(item.t),
              score: score - n * 0.01, copy: "", actionLabel: "Open thread", run: { kind: "t3", target: item.link } }
   })
 }
 
-function prRows(items, now) {
-  var out = [], seen = {}
+function prRows(items, words, now) {
+  var found = [], seen = {}
   for (var i = 0; i < items.length; i++) {
     var prs = items[i].t.prs || []
     for (var j = 0; j < prs.length; j++) {
       var p = prs[j]
-      if (p.state !== "open" || !/^https:\/\/[^\s"'<>\\]+$/.test(p.url) || seen[p.url]) continue
+      // T3 leaves the state out until it has asked the host, and counts it open.
+      if (p.state === "merged" || p.state === "closed" || !/^https:\/\/[^\s"'<>\\]+$/.test(p.url) || seen[p.url]) continue
       seen[p.url] = true
-      out.push({ title: items[i].title, subtitle: joined([clean(p.repository) + " #" + clean(p.number), ago(items[i].t.updatedAt, now)]), icon: "󰓂", logo: logoOf(items[i].t),
-                 group: "Open pull requests", score: 97 - out.length * 0.01, copy: "", actionLabel: "Open pull request", run: { kind: "open", target: p.url } })
+      found.push({ item: items[i], url: p.url, name: clean(p.repository) + " #" + clean(p.number) })
     }
   }
-  return out.slice(0, LIMIT)
+  return search(found, words, function(f) { return f.item.title + " " + f.item.project + " " + f.name }).slice(0, LIMIT).map(function(f, n) {
+    return { title: f.item.title, subtitle: joined([f.name, ago(f.item.t.updatedAt, now)]), icon: "󰓂", logo: logoOf(f.item.t),
+             group: "Open pull requests", score: 97 - n * 0.01, copy: "", actionLabel: "Open pull request", run: { kind: "open", target: f.url } }
+  })
 }
 
 function message(title, subtitle, score) {
   return { title: title, subtitle: subtitle || "", icon: ICON, score: score || 40, copy: "", group: "T3 Code" }
+}
+
+// What T3 couldn't do. When that's because it is closed, Enter opens it.
+function problemRow(title, subtitle, error, apps, score) {
+  var row = message(title, subtitle, score), app = error === CLOSED ? appRow(apps) : null
+  if (app) { row.run = app.run; row.actionLabel = "Open T3 Code" }
+  return row
 }
 
 function newRow(prompt) {
@@ -146,22 +182,24 @@ function paceOf(reset, minutes, now) {
   return Math.round(Math.max(0, Math.min(1, (reset - now) / (minutes * 60000))) * 100)
 }
 
-function usageRows(limits, now) {
+function usageRows(limits, now, apps) {
   if (!limits) return [message("Reading your limits…")]
   var out = [], accounts = limits.accounts || []
   for (var i = 0; i < accounts.length; i++) {
     var windows = accounts[i].windows || [], name = clean(accounts[i].name), provider = Logos.providerOf(accounts[i].provider)
+    var checked = ago(accounts[i].checkedAt, now)      // said once per account
     for (var j = 0; j < windows.length; j++) {
       var w = windows[j]
       if (typeof w.remaining !== "number") continue
-      var reset = millis(w.resetsAt), checked = ago(accounts[i].checkedAt, now)
-      out.push({ title: clean(w.label) + ": " + Math.round(w.remaining) + "% left", icon: "󰓅", logo: provider,
+      var reset = millis(w.resetsAt)
+      out.push({ title: Math.round(w.remaining) + "% left · " + clean(w.label), icon: "󰓅", logo: provider,
                  meter: { left: w.remaining, pace: paceOf(reset, w.minutes, now), color: Logos.barColor(provider) }, group: name || "Usage limits", score: 97 - out.length * 0.01,
                  subtitle: joined([reset > now ? "Resets in " + span(reset - now) : (reset ? "Has reset since the last check" : ""), checked ? "Checked " + checked : ""]) })
+      checked = ""
     }
   }
   if (out.length) return out
-  return [limits.error ? message("Can't read your limits", clean(limits.error)) : message("No usage limits to show", "None of your T3 Code accounts report any")]
+  return [limits.error ? problemRow("Can't read your limits", clean(limits.error), limits.error, apps) : message("No usage limits to show", "None of your T3 Code accounts report any")]
 }
 
 // The desktop app, whatever its package calls it ("T3 Code (Nightly)"). This
@@ -177,12 +215,15 @@ function appRow(apps, first) {
 
 function projectsOf(ctx) {
   var list = ctx.settings && ctx.settings.projects
+  if (typeof list === "string") list = [list]
   return (Array.isArray(list) ? list : []).filter(function(p) { return typeof p === "string" && p.trim() !== "" })
 }
 
-function setupRow() {
-  var example = "\"t3\": { \"projects\": [\"~/Code/my-app\"] }"
-  return { title: "Add your T3 Code projects", subtitle: "Put " + example + " in commandbar.json", icon: ICON, group: "T3 Code",
+// The example is a whole file, so it works pasted into a new one.
+function setupRow(ctx) {
+  if (ctx.configError) return message("There's a mistake in commandbar.json, so none of it is used", clean(ctx.configError), 60)
+  var example = "{ \"t3\": { \"projects\": [\"~/Code/my-app\"] } }"
+  return { title: "Add your T3 Code projects", subtitle: "Copies an example for ~/.config/omarchy/extensions/commandbar.json", icon: ICON, group: "T3 Code",
            score: 60, copy: example, actionLabel: "Copy example" }
 }
 
@@ -210,21 +251,22 @@ var provider = {
   match: function(query, ctx) {
     if (!isMode(query, ctx.keywords, ctx.t3)) return []
     var rest = (query.match(MODE)[1] || "").trim()
-    var sub = rest.match(/^(new|pr|usage)(?:\s+(.*))?$/i)
-    var word = sub ? sub[1].toLowerCase() : "", after = sub && sub[2] ? sub[2] : ""
+    var sub = rest.match(/^(new|prs?|usage|limits)(?:\s+(.*))?$/i)
+    var word = sub ? sub[1].toLowerCase().replace("prs", "pr").replace("limits", "usage") : "", after = sub && sub[2] ? sub[2] : ""
     var now = ctx.now().getTime()
 
     if (word === "usage" && !after) {
       if (ctx.requestT3Limits) ctx.requestT3Limits()
-      return usageRows(ctx.t3.limits, now)
+      return usageRows(ctx.t3.limits, now, ctx.apps)
     }
 
     var projects = projectsOf(ctx)
-    if (projects.length && ctx.requestT3Threads) ctx.requestT3Threads(projects)
+    // Typing a long prompt shouldn't keep reading every project again.
+    if (projects.length && ctx.requestT3Threads && (word !== "new" || !ctx.t3.threads)) ctx.requestT3Threads(projects)
     var loaded = ctx.t3.threads
     var items = listed(loaded || [])
     var words = (word === "pr" ? after : rest).toLowerCase().split(/\s+/).filter(function(w) { return !!w })
-    var hits = items.filter(function(item) { return matches(item, words) })
+    var hits = word === "pr" ? [] : search(items, words, function(item) { return item.title + " " + item.project })
 
     // Threads whose title happens to match stay under the draft.
     if (word === "new") return [newRow(after)].concat(after ? threadRows(hits, now, 90) : [])
@@ -241,18 +283,19 @@ var provider = {
       if (app) offers.unshift(app)
     }
 
-    if (!projects.length) return [setupRow()].concat(offers)
+    if (!projects.length) return [setupRow(ctx)].concat(offers)
     if (!loaded) return [message("Reading your threads…", "", 60)].concat(offers)
 
     // Settled and snoozed threads are put away until you search for one.
     if (!rest) hits = hits.filter(function(item) { return item.group !== SETTLED })
-    var rows = word === "pr" ? prRows(hits, now) : threadRows(hits, now, 97)
+    var rows = word === "pr" ? prRows(items, words, now) : threadRows(hits, now, 97)
     var found = rows.length
     // One row per different problem, so T3 being closed is said once.
     var problems = {}
     loaded.forEach(function(p) { if (p.error) (problems[p.error] = problems[p.error] || []).push(clean(p.name)) })
     var failed = Object.keys(problems)
-    for (var i = 0; i < failed.length; i++) rows.push(message(clean(failed[i]), problems[failed[i]].filter(function(n) { return !!n }).join(", "), 55 - i * 0.01))
+    for (var i = 0; i < failed.length && !(found && words.length); i++)      // a search that found something isn't the place
+      rows.push(problemRow(clean(failed[i]), problems[failed[i]].filter(function(n) { return !!n }).join(", "), failed[i], ctx.apps, 55 - i * 0.01))
     // Nothing found, in the projects that could be read.
     if (!found && loaded.some(function(p) { return !p.error }) && (!offers.length || !rest))
       rows.push(message(word === "pr" ? (after ? "No open pull request matches \"" + after + "\"" : "No open pull requests") : (rest ? "No thread matches \"" + rest + "\"" : (items.length ? "No active threads" : "No threads yet")), !rest && items.length ? "Type to search your settled ones" : "", 60))
