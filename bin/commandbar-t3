@@ -58,7 +58,7 @@ def thread_of(t):
     prs = t.get("pullRequests")
     return {
         "id": text_of(t.get("threadId")), "title": text_of(t.get("title")), "link": text_of(t.get("link")),
-        "status": text_of(t.get("status")), "updatedAt": text_of(t.get("updatedAt")),
+        "status": text_of(t.get("status")), "provider": text_of(t.get("providerInstanceId")), "model": text_of(t.get("model")), "updatedAt": text_of(t.get("updatedAt")),
         "waiting": t.get("waitingForInput") is True,
         "settled": t.get("settled") is True, "snoozed": t.get("snoozed") is True,
         "prs": [{"repository": text_of(p.get("repository")), "number": p.get("number"), "url": text_of(p.get("url"), 500), "state": text_of(p.get("state"))}
@@ -87,8 +87,8 @@ def limits():
     for a in (data.get("accounts") if isinstance(data, dict) else None) or []:
         found = a.get("limits") or {}
         accounts.append({
-            "name": text_of(a.get("displayName")) or text_of(a.get("driver")), "checkedAt": text_of(found.get("checkedAt")),
-            "windows": [{"label": text_of(w.get("label")), "remaining": w.get("remainingPercent"), "resetsAt": text_of(w.get("resetsAt"))}
+            "name": text_of(a.get("displayName")) or text_of(a.get("driver")), "provider": text_of(a.get("driver")), "checkedAt": text_of(found.get("checkedAt")),
+            "windows": [{"label": text_of(w.get("label")), "remaining": w.get("remainingPercent"), "resetsAt": text_of(w.get("resetsAt")), "minutes": w.get("windowDurationMins")}
                         for w in found.get("windows") or []],
         })
     return {"error": error, "accounts": accounts}

@@ -1,10 +1,12 @@
 .pragma library
 .import "../lib/Clip.js" as Clip
+.import "../lib/T3Logos.js" as Logos
 
 // T3 Code threads, for people who have its `t3` command. services/T3.qml
 // keeps ctx.t3: { installed, threads, limits }, loaded by bin/commandbar-t3.
 //
-//   t3 · t3 redesign     → threads, the ones waiting on you first, or by title
+//   t3                   → threads, the ones waiting on you first, settled ones left out
+//   t3 redesign          → any thread by title, settled ones too
 //   t3 new fix the nav   → that prompt as a draft in the app; you send it
 //   t3 pr · t3 pr nav    → open pull requests
 //   t3 usage             → what's left of your subscription limits
@@ -18,13 +20,16 @@ var MODE = /^\s*t3\s(.*)$/i
 var ICON = "󰭹"
 var RUNNING = /^(queued|preparing|starting|running|waiting)$/
 
+// The labels and tones T3's own sidebar uses. ui/T3Status.qml has the colours.
 var GROUPS = [
-  { name: "Needs you", icon: "󰋗", state: "Needs you" },
-  { name: "Running", icon: "󰐌", state: "Running" },
-  { name: "Failed", icon: "󰀨", state: "Failed" },
-  { name: "Recent", icon: "󰗠", state: "" },
-  { name: "Settled", icon: "󰄲", state: "Settled" }
+  { name: "Needs you", icon: "󰋗", status: { label: "Needs you", tone: "input" } },
+  { name: "Working", icon: "󰐌", status: { label: "Working", tone: "working" } },
+  { name: "Failed", icon: "󰀨", status: { label: "Failed", tone: "failed" } },
+  { name: "Recent", icon: "󰗠", status: { label: "Completed", tone: "completed" } },
+  { name: "Settled", icon: "󰄲", status: null }
 ]
+
+var SETTLED = 4      // in GROUPS
 
 var SUBCOMMANDS = [
   { word: "new", title: "New thread…", text: "Type your prompt after \"t3 new \"", icon: "󰐕" },
@@ -96,10 +101,14 @@ function matches(item, words) {
 
 function joined(parts) { return parts.filter(function(p) { return !!p }).join(" · ") }
 
+function logoOf(t) { return Logos.providerOf(t.provider, t.model) }
+
 function threadRows(items, now, score) {
   return items.slice(0, LIMIT).map(function(item, n) {
     var g = GROUPS[item.group]
-    return { title: item.title, subtitle: joined([g.state, item.project, ago(item.t.updatedAt, now)]), icon: g.icon, group: g.name,
+    // A run you stopped didn't complete.
+    var status = item.group === 3 && item.t.status !== "completed" ? null : g.status
+    return { title: item.title, subtitle: joined([item.project, ago(item.t.updatedAt, now)]), icon: g.icon, group: g.name, status: status, logo: logoOf(item.t),
              score: score - n * 0.01, copy: "", actionLabel: "Open thread", run: { kind: "t3", target: item.link } }
   })
 }
@@ -112,7 +121,7 @@ function prRows(items, now) {
       var p = prs[j]
       if (p.state !== "open" || !/^https:\/\/[^\s"'<>\\]+$/.test(p.url) || seen[p.url]) continue
       seen[p.url] = true
-      out.push({ title: items[i].title, subtitle: joined([clean(p.repository) + " #" + clean(p.number), ago(items[i].t.updatedAt, now)]), icon: "󰓂",
+      out.push({ title: items[i].title, subtitle: joined([clean(p.repository) + " #" + clean(p.number), ago(items[i].t.updatedAt, now)]), icon: "󰓂", logo: logoOf(items[i].t),
                  group: "Open pull requests", score: 97 - out.length * 0.01, copy: "", actionLabel: "Open pull request", run: { kind: "open", target: p.url } })
     }
   }
@@ -130,16 +139,24 @@ function newRow(prompt) {
            score: 98, copy: "", actionLabel: "Open draft", run: { kind: "t3", target: "t3code://new?prompt=" + encodeURIComponent(prompt) } }
 }
 
+// How much would be left if you spent evenly: the share of the window still to
+// go, or -1 when T3 doesn't say how long it is.
+function paceOf(reset, minutes, now) {
+  if (!reset || typeof minutes !== "number" || !(minutes > 0)) return -1
+  return Math.round(Math.max(0, Math.min(1, (reset - now) / (minutes * 60000))) * 100)
+}
+
 function usageRows(limits, now) {
   if (!limits) return [message("Reading your limits…")]
   var out = [], accounts = limits.accounts || []
   for (var i = 0; i < accounts.length; i++) {
-    var windows = accounts[i].windows || [], name = clean(accounts[i].name)
+    var windows = accounts[i].windows || [], name = clean(accounts[i].name), provider = Logos.providerOf(accounts[i].provider)
     for (var j = 0; j < windows.length; j++) {
       var w = windows[j]
       if (typeof w.remaining !== "number") continue
       var reset = millis(w.resetsAt), checked = ago(accounts[i].checkedAt, now)
-      out.push({ title: clean(w.label) + ": " + Math.round(w.remaining) + "% left", icon: "󰓅", group: name || "Usage limits", score: 97 - out.length * 0.01,
+      out.push({ title: clean(w.label) + ": " + Math.round(w.remaining) + "% left", icon: "󰓅", logo: provider,
+                 meter: { left: w.remaining, pace: paceOf(reset, w.minutes, now), color: Logos.barColor(provider) }, group: name || "Usage limits", score: 97 - out.length * 0.01,
                  subtitle: joined([reset > now ? "Resets in " + span(reset - now) : (reset ? "Has reset since the last check" : ""), checked ? "Checked " + checked : ""]) })
     }
   }
@@ -214,6 +231,8 @@ var provider = {
     if (!projects.length) return [setupRow()].concat(offers)
     if (!loaded) return [message("Reading your threads…", "", 60)].concat(offers)
 
+    // Settled and snoozed threads are put away until you search for one.
+    if (!rest) hits = hits.filter(function(item) { return item.group !== SETTLED })
     var rows = word === "pr" ? prRows(hits, now) : threadRows(hits, now, 97)
     var found = rows.length
     // One row per different problem, so T3 being closed is said once.
@@ -223,7 +242,7 @@ var provider = {
     for (var i = 0; i < failed.length; i++) rows.push(message(clean(failed[i]), problems[failed[i]].filter(function(n) { return !!n }).join(", "), 55 - i * 0.01))
     // Nothing found, in the projects that could be read.
     if (!found && loaded.some(function(p) { return !p.error }) && (!offers.length || !rest))
-      rows.push(message(word === "pr" ? (after ? "No open pull request matches \"" + after + "\"" : "No open pull requests") : (rest ? "No thread matches \"" + rest + "\"" : "No threads yet"), "", 60))
+      rows.push(message(word === "pr" ? (after ? "No open pull request matches \"" + after + "\"" : "No open pull requests") : (rest ? "No thread matches \"" + rest + "\"" : (items.length ? "No active threads" : "No threads yet")), !rest && items.length ? "Type to search your settled ones" : "", 60))
     return rows.concat(offers)
   }
 }

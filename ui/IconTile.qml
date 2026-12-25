@@ -2,18 +2,20 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// A row's icon: the app's own image, a copied colour, or a font glyph on a
-// soft tile.
+// A row's icon: the app's own image, a copied colour, or a provider's logo or a
+// font glyph on a soft tile.
 Rectangle {
   id: tileRoot
   property string glyph: ""
   property url imageSource: ""
+  property url logoSource: ""       // drawn like a glyph, on the tile
   property string swatch: ""        // "#rrggbb"
   property bool selected: false
   property real size: Style.space(30)
   property color foreground: Commons.Color.foreground
   property color selectedText: Commons.Color.foreground
   property string fontFamily: Style.font.family
+  readonly property bool hasLogo: String(logoSource) !== ""
   readonly property bool hasImage: String(imageSource) !== ""
   width: size
   height: size
@@ -33,8 +35,20 @@ Rectangle {
     source: tileRoot.imageSource
   }
 
+  Image {
+    visible: tileRoot.hasLogo
+    anchors.centerIn: parent
+    width: Math.round(tileRoot.size * 0.56)
+    height: width
+    sourceSize.width: width * 2
+    sourceSize.height: height * 2
+    fillMode: Image.PreserveAspectFit
+    smooth: true
+    source: tileRoot.logoSource
+  }
+
   Text {
-    visible: !tileRoot.hasImage && !tileRoot.swatch
+    visible: !tileRoot.hasLogo && !tileRoot.hasImage && !tileRoot.swatch
     anchors.centerIn: parent
     textFormat: Text.PlainText
     text: tileRoot.glyph

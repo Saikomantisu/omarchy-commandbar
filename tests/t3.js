@@ -29,12 +29,21 @@ module.exports = function() {
 
   // threads
   const all = run("t3 ").filter(r => r.group !== "Actions")
-  check("needs you, running, failed, recent, settled", all.map(r => r.section).join("|") === "Needs you|Running|Failed|Recent|Settled")
-  check("a row says its state, project and age", all[1].subtitle === "Running · site · 2h ago")
+  check("needs you, working, failed, recent; settled ones are put away", all.map(r => r.section).join("|") === "Needs you|Working|Failed|Recent")
+  check("a row says its project and age", all[1].subtitle === "site · 2h ago")
+  check("statuses use T3's labels", all.map(r => r.status ? r.status.label + ":" + r.status.tone : "-").join("|") === "Needs you:input|Working:working|Failed:failed|Completed:completed")
+  check("a stopped run isn't called completed", run("t3 x", { threads: [{ name: "p", error: "", threads: [thread("x", "x", { status: "interrupted" })] }] })[0].status === null)
+  { const Logos = load(P + "lib/T3Logos.js")
+    check("logo by account, then by model", ["claudeAgent,", "codex,", "claude_work,", "mine,gpt-5.5", "mine,claude-opus-5-6", "antigravity,claude-opus-5-6", "toString,", ","].map(x => Logos.providerOf(...x.split(","))).join("|") === "claudeAgent|codex|claudeAgent|codex|claudeAgent|antigravity||")
+    check("rows carry it", run("t3 x", { threads: [{ name: "p", error: "", threads: [thread("x", "x", { provider: "codex" })] }] })[0].logo === "codex")
+    check("logos keep their colour, or take the theme's", /d97757/.test(Logos.source("claudeAgent", "#123456", "/p")) && /123456/.test(Logos.source("codex", "#123456", "/p")) && Logos.source("nope", "#123456", "/p") === "")
+    check("the picture logo is in the plugin", fs.existsSync(Logos.source("antigravity", "#fff", P).slice(7))) }
   check("titles lose hidden characters and line breaks", all[0].title === "Pick a database now")
   check("Enter opens the desktop app's link", all[0].run.kind === "t3" && all[0].run.target === "t3code://threads/env-1/ask")
   check("a link that isn't a thread's is left out", !/Bad link/.test(titles(all)))
   check("search by title, words in any order", titles(run("t3 footer redesign")) === "Redesign the footer")
+  check("typing brings settled threads back, last", titles(run("t3 footer")) === "Redesign the footer|Footer colours" && run("t3 footer")[1].section === "Settled")
+  check("snoozed ones are put away too", (p => run("t3 ", p)[0].title === "No active threads" && run("t3 ", p)[0].subtitle === "Type to search your settled ones" && run("t3 z", p)[0].title === "Zed")({ threads: [{ name: "p", error: "", threads: [thread("z", "Zed", { snoozed: true })] }] }))
   check("search by project", run("t3 site").length === 5)
   check("a miss says so", titles(run("t3 zzz")) === 'No thread matches "zzz"')
   check("the same thread from two paths shows once", run("t3 build", { threads: projects.concat(projects) }).length === 1)
@@ -52,10 +61,11 @@ module.exports = function() {
   check("only https pull requests open", titles(run("t3 pr", { threads: [{ name: "x", error: "", threads: [thread("a", "A", { prs: [pr(1, "open", "file:///etc/passwd")] })] }] })) === "No open pull requests")
 
   // limits
-  const limits = { error: "", accounts: [{ name: "Claude", checkedAt: "2026-12-25T11:55:00Z", windows: [
-    { label: "Session", remaining: 56, resetsAt: "2026-12-25T14:10:00Z" }, { label: "Weekly", remaining: 0, resetsAt: "" }, { label: "Odd", remaining: null }] }] }
+  const limits = { error: "", accounts: [{ name: "Claude", provider: "claudeAgent", checkedAt: "2026-12-25T11:55:00Z", windows: [
+    { label: "Session", remaining: 56, resetsAt: "2026-12-25T14:10:00Z", minutes: 300 }, { label: "Weekly", remaining: 0, resetsAt: "" }, { label: "Odd", remaining: null }] }] }
   const use = run("t3 usage", { limits })
   check("usage shows what's left and the reset", use[0].title === "Session: 56% left" && use[0].subtitle === "Resets in 2h 10m · Checked 5m ago" && use[0].section === "Claude")
+  check("usage has the logo, and a bar with where even spending would be", use[0].logo === "claudeAgent" && JSON.stringify(use[0].meter) === '{"left":56,"pace":43,"color":"#d97757"}' && use[1].meter.pace === -1)
   check("0% left and no reset time still show; no number doesn't", use.length === 2 && use[1].title === "Weekly: 0% left" && use[1].subtitle === "Checked 5m ago")
   check("usage says why it can't", run("t3 usage", { limits: { error: "T3 Code isn't running", accounts: [] } })[0].subtitle === "T3 Code isn't running")
   check("a thread can still be searched by a title starting with usage", titles(run("t3 usage footer")) === 'No thread matches "usage footer"')
@@ -95,7 +105,7 @@ module.exports = function() {
   check("helper: not installed", helper(["installed"], { PATH: "/nowhere" }).status === 1)
   check("helper: without t3 it says so", /isn't installed/.test(JSON.parse(helper(["threads", "x"], { PATH: "/nowhere" }).stdout).projects[0].error))
   fs.writeFileSync(home + "/threads.json", JSON.stringify([{ threadId: "a", title: "A", link: "l", status: "running", waitingForInput: true, pullRequests: null, secret: "s3cret" }, "junk"]))
-  fs.writeFileSync(home + "/limits.json", JSON.stringify({ accounts: [{ displayName: "Claude", email: "me@example.com", limits: { windows: [{ label: "Session", remainingPercent: 5 }] } }, { driver: "codex", limits: null }] }))
+  fs.writeFileSync(home + "/limits.json", JSON.stringify({ accounts: [{ displayName: "Claude", email: "me@example.com", limits: { windows: [{ label: "Session", remainingPercent: 5 }] } }, { displayName: "", driver: "codex", limits: null }] }))
   stub("t3", `printf '%s\\n' "$*" >> "$OUT/calls"
 case "$*" in
   *down*) echo "No running T3 Code server uses /x. Start T3 Code, then retry." >&2; exit 1;;

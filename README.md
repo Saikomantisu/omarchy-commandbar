@@ -83,11 +83,11 @@ Shows up only when the `t3` command is installed. List the projects whose thread
 
 | Type | What you get |
 |------|--------------|
-| `t3 ` | Your threads: waiting on you first, then running, failed and recent |
-| `t3 footer` | Threads with that in the title or project. Enter opens it in the desktop app |
+| `t3 ` | Your threads: waiting on you first, then working, failed and recent, with their provider's logo. Settled ones are left out |
+| `t3 footer` | Threads with that in the title or project, settled ones too. Enter opens it in the desktop app |
 | `t3 new fix the footer` | A draft with that prompt. Nothing runs until you send it |
 | `t3 pr` | Open pull requests from your threads |
-| `t3 usage` | What's left of your subscription limits, and when they reset |
+| `t3 usage` | What's left of your subscription limits, and when they reset. The line on each bar is where even spending would be |
 
 ## Why Command Bar
 

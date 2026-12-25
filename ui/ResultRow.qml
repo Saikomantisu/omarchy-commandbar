@@ -1,6 +1,7 @@
 import Quickshell
 import QtQuick
 import qs.Commons
+import "../lib/T3Logos.js" as T3Logos
 
 // One result in the list. The first row of each group carries its label
 // (Windows, Apps…), drawn above the row, outside the selectable area.
@@ -14,6 +15,9 @@ Item {
   readonly property string section: modelData.section || ""
 
   height: bar.rowSize(modelData)
+
+  // "#rrggbb", for an SVG's fill.
+  function solid(c) { return String(Qt.rgba(c.r, c.g, c.b, 1)) }
 
   function iconSource(icon) {
     var value = String(icon || "")
@@ -55,6 +59,8 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       glyph: rowItem.modelData.icon || ""
       imageSource: rowItem.modelData.image ? rowItem.iconSource(rowItem.modelData.image) : ""
+      logoSource: rowItem.modelData.logo
+        ? T3Logos.source(rowItem.modelData.logo, rowItem.solid(rowItem.selected ? rowItem.bar.selectedText : rowItem.bar.foreground), rowItem.bar.pluginDir) : ""
       swatch: rowItem.modelData.swatch || ""
       selected: rowItem.selected
       size: rowItem.hero ? Math.round(rowItem.bar.tileSize * 1.4) : rowItem.bar.tileSize
@@ -67,7 +73,7 @@ Item {
     Column {
       anchors.left: tile.right
       anchors.leftMargin: Style.spacing.md
-      anchors.right: quickKey.visible ? quickKey.left : parent.right
+      anchors.right: meter.visible ? meter.left : quickKey.visible ? quickKey.left : parent.right
       anchors.rightMargin: Style.spacing.md
       anchors.verticalCenter: parent.verticalCenter
       spacing: rowItem.hero ? Style.space(4) : Style.space(2)
@@ -83,17 +89,40 @@ Item {
         elide: Text.ElideRight
       }
 
-      Text {
+      Row {
         width: parent.width
-        visible: text !== ""
-        textFormat: Text.PlainText
-        text: rowItem.modelData.subtitle || ""
-        color: rowItem.selected ? rowItem.bar.selectedText : rowItem.bar.foreground
-        opacity: rowItem.selected ? 0.7 : 0.5
-        font.family: rowItem.bar.fontFamily
-        font.pixelSize: Style.font.bodySmall
-        elide: Text.ElideRight
+        visible: !!rowItem.modelData.status || !!rowItem.modelData.subtitle
+        spacing: Style.space(8)
+
+        T3Status {
+          id: status
+          bar: rowItem.bar
+          value: rowItem.modelData.status || null
+          selected: rowItem.selected
+        }
+
+        Text {
+          width: parent.width - (status.visible ? status.width + parent.spacing : 0)
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: rowItem.modelData.subtitle || ""
+          color: rowItem.selected ? rowItem.bar.selectedText : rowItem.bar.foreground
+          opacity: rowItem.selected ? 0.7 : 0.5
+          font.family: rowItem.bar.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          elide: Text.ElideRight
+        }
       }
+    }
+
+    Meter {
+      id: meter
+      value: rowItem.modelData.meter || null
+      foreground: rowItem.selected ? rowItem.bar.selectedText : rowItem.bar.foreground
+      anchors.right: quickKey.visible ? quickKey.left : parent.right
+      anchors.rightMargin: Style.spacing.lg
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.round(parent.width * 0.34)
     }
 
     Keycap {
