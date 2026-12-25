@@ -1,6 +1,6 @@
 {
   "hotkey": "SUPER + PERIOD",
-  "providers": ["commands", "math", "currency", "time", "emoji", "files", "processes", "units", "windows", "apps", "bookmarks", "clipboard", "url", "generate", "ai"],
+  "providers": ["commands", "math", "currency", "time", "emoji", "files", "processes", "units", "windows", "apps", "bookmarks", "clipboard", "url", "generate", "ai", "t3"],
   "math": { "precision": 10 },
   "currency": { "home": "USD", "favorites": ["EUR", "GBP"] },
   "emoji": { "onEnter": "paste" },
@@ -15,6 +15,7 @@
       { "title": "Claude", "open": "https://claude.ai/new?q={q}" }
     ]
   },
+  "t3": { "projects": [] },
   "commands": [
     { "keyword": "g", "title": "Search Google", "open": "https://www.google.com/search?q={q}" },
     { "keyword": "yt", "title": "Search YouTube", "open": "https://www.youtube.com/results?search_query={q}" },

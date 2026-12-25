@@ -31,6 +31,7 @@ Item {
 
   property var defaultConfig: ({})
   property var userConfig: ({})
+  property string configError: ""   // why the user's file can't be read
   readonly property var config: Engine.deepMerge(defaultConfig, userConfig)
 
   property var emojis: []           // Omarchy's emojis.json: [{ e, k }]
@@ -132,6 +133,7 @@ Item {
     bookmarks.refresh()   // new bookmarks, or a different default browser
     clipboard.refresh()   // reads the history again only if it has changed
     files.forget()   // files may have come and gone since
+    t3.refresh()
     agent.refresh()   // picked up when it changes, even after the shell started
     root.recompute()   // the kept query may be time-sensitive ("time", "3pm to tokyo")
     clipboard.select(root.selectedClip)
@@ -186,6 +188,8 @@ Item {
       browserName: bookmarks.browserName,
       launches: apps.launches,
       agent: agent.name,
+      t3: { installed: t3.installed, threads: t3.threads, limits: t3.limits },
+      configError: root.configError,
       files: files.result,
       folder: files.folder,
       clipboard: clipboard.history,
@@ -195,6 +199,8 @@ Item {
       requestRates: rates.refresh,
       requestFiles: files.request,
       requestFolder: files.browse,
+      requestT3Threads: t3.requestThreads,
+      requestT3Limits: t3.requestLimits,
       uuid: uuids.next,
       requestUuid: uuids.request,
       helpPanes: root.panesFit
@@ -203,7 +209,7 @@ Item {
 
   function recompute() {
     root.results = Engine.run(input.text, root.config, root.engineServices())
-    root.mode = Engine.mode(input.text, root.config)
+    root.mode = Engine.mode(input.text, root.config, { t3: { installed: t3.installed } })
     if (root.selectedIndex >= root.rows.length) root.selectedIndex = Math.max(0, root.rows.length - 1)
     if (root.rows.length > 0) list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
     root.updateHelp()
@@ -237,6 +243,23 @@ Item {
       list.positionViewAtIndex(i, ListView.Contain)
       return
     }
+  }
+
+  // T3 answered again: Enter still does what the selected row says.
+  function refreshT3() {
+    if (!root.opened) return
+    var before = root.selectedRow
+    root.recompute()
+    root.selectedIndex = Engine.sameRow(root.rows, before)
+    if (root.rows.length > 0) list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
+  }
+
+  // Threads and limits change while you look at them.
+  Timer {
+    interval: 30000
+    repeat: true
+    running: root.opened && !!root.mode && root.mode.id === "t3"
+    onTriggered: root.refreshT3()
   }
 
   function move(delta) {
@@ -284,6 +307,7 @@ Item {
       if (row.run.kind === "app") apps.launch(row.run.target, row.run.action)
       else if (row.run.kind === "window") windows.switchTo(row.run.target)
       else if (row.run.kind === "open") Quickshell.execDetached(["xdg-open", row.run.target])
+      else if (row.run.kind === "t3") t3.open(row.run.target)
       else if (row.run.kind === "agent") Quickshell.execDetached([root.pluginDir + "/bin/commandbar-agent", row.run.target])
       else Quickshell.execDetached(["bash", "-c", row.run.target])
       return
@@ -404,6 +428,7 @@ Item {
     active: root.configsLoaded && Engine.providerOn(root.config, "clipboard")
     onUpdated: root.refreshClips()
   }
+  T3 { id: t3; helper: root.pluginDir + "/bin/commandbar-t3"; on: root.configsLoaded && Engine.providerOn(root.config, "t3"); onUpdated: root.refreshT3() }
   Files { id: files; onUpdated: root.refresh() }
   Uuids { id: uuids; onUpdated: root.refresh() }
 
@@ -435,11 +460,11 @@ Item {
     watchChanges: true
     printErrors: false
     onLoaded: {
-      try { root.userConfig = Engine.parseJsonc(text()) }
-      catch (e) { console.warn("commandbar: bad " + root.userConfigPath + ": " + e); root.userConfig = ({}) }
+      try { root.userConfig = Engine.parseJsonc(text()); root.configError = "" }
+      catch (e) { console.warn("commandbar: bad " + root.userConfigPath + ": " + e); root.configError = String(e); root.userConfig = ({}) }
       root.configLoaded()
     }
-    onLoadFailed: { root.userConfig = ({}); root.configLoaded() }
+    onLoadFailed: { root.userConfig = ({}); root.configError = ""; root.configLoaded() }
     onFileChanged: reload()
   }
 

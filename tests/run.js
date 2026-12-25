@@ -260,15 +260,16 @@ expect("g foo bar", "Search Google: foo bar")
   check("a search puts a topic's name first, then its other names → " + ids("ti")[0] + ", " + ids("money") + ", " + ids("convert"),
     ids("ti")[0] === "time" && ids("ti").includes("windows") && ids("money").join() === "currency" && ids("copy")[0] === "clipboard" && ["units", "currency", "time"].every(t => ids("convert").includes(t)))
   check("a search keeps count of all topics", found.total === all.length && none.total === all.length)
-  check("every topic has other names", Engine.helpTopics(config, {}).every(t => t.keywords))
+  check("every topic has other names", Engine.helpTopics(config, { t3: { installed: true } }).every(t => t.keywords))
   check("file examples say what they find, not an app's name", panes("files", 0).info.examples.every(r => !/^→/.test(r.subtitle)))
-  const examples = Engine.helpTopics(config, { agent: "claude" }).map(t => [t.title, t.examples])
+  check("T3 Code's chip names it", Engine.mode("?t3", config, { t3: { installed: true } }).label === "Help · T3 Code")
+  const examples = Engine.helpTopics(config, { t3: { installed: true }, agent: "claude" }).map(t => [t.title, t.examples])
   check("every example says what you get" + examples.map(([t, e]) => e.filter(x => !x.title).map(x => " → " + t + ": " + x.q).join("")).join(""), examples.every(([t, e]) => e.every(x => x.title)))
   check("an example has its name, its answer, and what to type", (e => e.name === "Convert a distance" && e.detail === "3.1069 mi" && e.title === "5 km to mi")(list.info.examples[0]))
   check("a selection past the end stays on a topic", panes("in", 99).info.index === found.topics.length - 1)
   check("no match has no topic, and says so", none.topics.length === 0 && none.info === null && /^No help matches/.test(Engine.run("?zzqx", config, { helpPanes: true })[0].title))
   let asked = 0; const ask = () => asked++
-  for (let i = 0; i < all.length; i++) panes("", i, { requestProcesses: ask, requestRates: ask, requestFiles: ask, requestFolder: ask, requestUuid: ask })
+  for (let i = 0; i < all.length; i++) panes("", i, { requestProcesses: ask, requestRates: ask, requestFiles: ask, requestFolder: ask, requestT3Threads: ask, requestT3Limits: ask, requestUuid: ask })
   check("moving through topics fetches nothing", asked === 0) }
 { const m = x => (Engine.mode(x, config) || {}).label
   const ok = m("?") === "Help" && m("?units") === "Help · Units" && m("?mon") === "Help"
@@ -972,5 +973,7 @@ c.commit()`, prof + "/places.sqlite"])
   check("nothing written to the plugin folder", !fs.existsSync(P + "bin/__pycache__"))
   fs.rmSync(home, { recursive: true, force: true }) }
 if (process.env.CLIP_TIMINGS) require("fs").writeFileSync(process.env.CLIP_TIMINGS, JSON.stringify(CLIP_TIMINGS, null, 1))
+
+fails += require("./t3")()
 
 console.log(fails ? fails + " FAILED" : "all passed"); process.exit(fails ? 1 : 0)

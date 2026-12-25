@@ -48,7 +48,7 @@ var provider = {
 }
 ```
 
-A result can include `run: { kind: "open" | "run", target }` to open or run something on Enter, `group` to list it under its own heading instead of the feature's name, and `fallback: true` to show it only when no other result does. `ctx.settings` is the provider's section of the config. `ctx` also has `rates`, `zones`, `localZone`, `emojis`, `processes`, `bookmarks`, `browserName`, `clipboard`, `clipFilter`, `inMode`, `files`, `folder`, `home`, `uuid`, `now()`, `format(n)` and `plain(n)`.
+A result can include `run: { kind: "open" | "run", target }` to open or run something on Enter, `group` to list it under its own heading instead of the feature's name, and `fallback: true` to show it only when no other result does. `ctx.settings` is the provider's section of the config. `ctx` also has `rates`, `zones`, `localZone`, `emojis`, `processes`, `bookmarks`, `browserName`, `clipboard`, `clipFilter`, `inMode`, `files`, `folder`, `home`, `uuid`, `t3`, `now()`, `format(n)` and `plain(n)`.
 
 To enable it, import it in [`providers/index.js`](providers/index.js), add it to the list there, and add its `id` to `"providers"` in the config.
 
@@ -71,13 +71,17 @@ All of these come with Omarchy:
 - `omarchy-menu-emoji-insert` and Omarchy's `emojis.json`: emoji
 - `omarchy-default-agent`, `omarchy-cmd-missing`, `omarchy-agent-prompt` and `omarchy-agent --pick`: asking your agent (`bin/commandbar-agent`)
 
+One is optional, and its feature stays hidden without it:
+
+- `t3`: T3 Code threads and limits (`bin/commandbar-t3`, which also uses `xdg-mime`, `xdg-open` and `hyprctl` to open and focus the app)
+
 ## Tests
 
 ```sh
 node tests/run.js
 ```
 
-All tests must pass. Add tests for anything you add or fix. They run without the shell, using sample rates, time zones and processes.
+All tests must pass. `node tests/t3.js` runs only the T3 Code ones. Add tests for anything you add or fix. They run without the shell, using sample rates, time zones and processes.
 
 ## Rules
 

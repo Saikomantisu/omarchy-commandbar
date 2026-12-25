@@ -1,0 +1,146 @@
+#!/usr/bin/python3 -I
+"""Talks to T3 Code for the bar's "t3 …" mode, through its own `t3` command.
+
+  commandbar-t3 installed              exit 0 when the `t3` command is there
+  commandbar-t3 threads <project>...   {"projects": [{"name", "error", "threads": [...]}]}
+  commandbar-t3 limits                 {"error": "", "accounts": [{"name", "checkedAt", "windows": [...]}]}
+  commandbar-t3 open <t3code:// link>  opens it in the desktop app and focuses it
+
+Only the fields the bar shows are passed on; account emails aren't. Nothing
+is written, and nothing is sent to a thread. providers/t3.js decides what the
+facts mean.
+"""
+import json, os, re, shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+
+TIMEOUT = 15           # seconds for one `t3` call
+MAX_PROJECTS = 20
+MAX_THREADS = 300      # per project, newest first
+WINDOW_CLASS = "com.t3tools.T3Code"
+LINK = re.compile(r"t3code://(threads/[0-9A-Za-z-]+/[0-9A-Za-z_-]+|new\?prompt=[^\s]+)")
+
+
+def find_t3():
+    # The shell's PATH may leave out ~/.local/bin, where `t3 install` puts it.
+    return shutil.which("t3") or shutil.which("t3", path=os.path.expanduser("~/.local/bin") + ":" + os.path.expanduser("~/bin"))
+
+
+def call(*args):
+    """(parsed JSON, "") or (None, why not)."""
+    t3 = find_t3()
+    if not t3:
+        return None, "The t3 command isn't installed"
+    try:
+        # From /, so a project is only ever the one named.
+        done = subprocess.run([t3, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT, cwd="/")
+    except subprocess.TimeoutExpired:
+        return None, "T3 Code took too long to answer"
+    except OSError as e:
+        return None, "Can't run t3: " + (e.strerror or "unknown error")
+    if done.returncode == 0:
+        try:
+            return json.loads(done.stdout), ""
+        except ValueError:
+            pass
+    text = (done.stderr.decode("utf-8", "replace").strip() or done.stdout.decode("utf-8", "replace").strip())
+    # Versions without a command print help and the reason, over several lines.
+    if re.search(r"Unexpected positional argument|Unknown subcommand", text):
+        return None, "This needs a newer T3 Code"
+    if re.search(r"No running T3 Code server|requires a running T3 Code server", text):
+        return None, "T3 Code isn't running"
+    if "No T3 Code project matches" in text:
+        return None, 'Not a T3 Code project. Check "projects" in commandbar.json'
+    text = text.split("\n")[0]
+    if done.returncode == 0 or not text:
+        return None, "T3 Code gave an answer the bar can't read"
+    return None, text[:200]
+
+
+def text_of(value, limit=300):
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def thread_of(t):
+    prs = t.get("pullRequests")
+    return {
+        "id": text_of(t.get("threadId")), "title": text_of(t.get("title")), "link": text_of(t.get("link")),
+        "status": text_of(t.get("status")), "provider": text_of(t.get("providerInstanceId")), "model": text_of(t.get("model")), "updatedAt": text_of(t.get("updatedAt")),
+        "waiting": t.get("waitingForInput") is True,
+        "settled": t.get("settled") is True, "snoozed": t.get("snoozed") is True,
+        "prs": [{"repository": text_of(p.get("repository")), "number": p.get("number"), "url": text_of(p.get("url"), 500), "state": text_of(p.get("state"))}
+                for p in (prs if isinstance(prs, list) else [])[:20] if isinstance(p, dict)],
+    }
+
+
+def project_of(name):
+    path = os.path.expanduser(name)
+    label = os.path.basename(path.rstrip("/")) or name
+    data, error = call("thread", "list", "--project=" + path, "--json")
+    if not error and not isinstance(data, list):
+        data, error = None, "T3 Code gave an answer the bar can't read"
+    return {"name": label, "error": error, "threads": [thread_of(t) for t in (data or [])[:MAX_THREADS] if isinstance(t, dict)]}
+
+
+def threads(names):
+    names = list(dict.fromkeys(names))[:MAX_PROJECTS]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return {"projects": list(pool.map(project_of, names))}
+
+
+def limits():
+    data, error = call("usage", "limits")
+    accounts = []
+    for a in (data.get("accounts") if isinstance(data, dict) else None) or []:
+        found = a.get("limits") or {}
+        accounts.append({
+            "name": text_of(a.get("displayName")) or text_of(a.get("driver")), "provider": text_of(a.get("driver")), "checkedAt": text_of(found.get("checkedAt")),
+            "windows": [{"label": text_of(w.get("label")), "remaining": w.get("remainingPercent"), "resetsAt": text_of(w.get("resetsAt")), "minutes": w.get("windowDurationMins")}
+                        for w in found.get("windows") or []],
+        })
+    return {"error": error, "accounts": accounts}
+
+
+def run_quiet(*args):
+    try:
+        return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=5).stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def open_link(link):
+    if not LINK.fullmatch(link):
+        return 2
+    if not run_quiet("xdg-mime", "query", "default", "x-scheme-handler/t3code"):
+        run_quiet("notify-send", "-a", "Command Bar", "Can't find the T3 Code app", "Install the desktop app to open threads from the bar")
+        return 1
+    opener = subprocess.Popen(["xdg-open", link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        opener.wait(10)      # returns at once when the app is already running
+    except subprocess.TimeoutExpired:
+        return 0             # it is starting the app, which gets focus by itself; you may have moved on
+    # Wayland doesn't let the app raise itself: the Lua form first, then the classic one.
+    if run_quiet("hyprctl", "dispatch", 'hl.dsp.focus({ window = "class:%s" })' % WINDOW_CLASS) != "ok":
+        run_quiet("hyprctl", "dispatch", "focuswindow", "class:" + WINDOW_CLASS)
+    return 0
+
+
+def main(args):
+    if args == ["installed"]:
+        return 0 if find_t3() else 1
+    if len(args) > 1 and args[0] == "threads":
+        print(json.dumps(threads(args[1:])))
+        return 0
+    if args == ["limits"]:
+        try:
+            print(json.dumps(limits()))
+        except (AttributeError, TypeError):      # T3 changed the shape of its answer
+            print(json.dumps({"error": "T3 Code gave an answer the bar can't read", "accounts": []}))
+        return 0
+    if len(args) == 2 and args[0] == "open":
+        return open_link(args[1])
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
