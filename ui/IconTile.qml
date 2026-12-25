@@ -15,6 +15,7 @@ Rectangle {
   property color foreground: Commons.Color.foreground
   property color selectedText: Commons.Color.foreground
   property string fontFamily: Style.font.family
+  readonly property bool letters: /^[A-Za-z0-9]{2}$/.test(glyph)      // "T3", not an icon
   readonly property bool hasLogo: String(logoSource) !== ""
   readonly property bool hasImage: String(imageSource) !== ""
   width: size
@@ -55,6 +56,7 @@ Rectangle {
     color: tileRoot.selected ? tileRoot.selectedText : tileRoot.foreground
     opacity: tileRoot.selected ? 1 : 0.8
     font.family: tileRoot.fontFamily
-    font.pixelSize: Math.round(tileRoot.size * 0.56)
+    font.pixelSize: Math.round(tileRoot.size * (tileRoot.letters ? 0.44 : 0.56))
+    font.bold: tileRoot.letters
   }
 }

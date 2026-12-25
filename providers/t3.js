@@ -17,7 +17,7 @@
 var LIMIT = 30
 var MAX_PROMPT = 8000      // T3 refuses longer prompt links
 var MODE = /^\s*t3(?:\s+(.*))?$/i
-var ICON = "󰭹"
+var ICON = "T3"                    // plain letters, drawn in the theme's font and colours
 var CLOSED = "T3 Code isn't running"      // as bin/commandbar-t3 says it
 var RUNNING = /^(queued|preparing|starting|running|waiting)$/
 
@@ -220,7 +220,7 @@ function usageRows(limits, now, apps) {
 function appRow(apps, first) {
   for (var i = 0; i < (apps || []).length; i++) {
     if (!/^t3 code\b/i.test(apps[i].name)) continue
-    return { title: "Open T3 Code", subtitle: "The app, where you left it", image: apps[i].icon, icon: ICON, group: "Actions", score: first ? 98 : 50.5,
+    return { title: "Open T3 Code", subtitle: "The app, where you left it", icon: ICON, group: "Actions", score: first ? 98 : 50.5,
              copy: "", actionLabel: "Open", run: { kind: "app", target: apps[i].id } }
   }
   return null

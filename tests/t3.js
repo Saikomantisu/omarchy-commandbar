@@ -83,6 +83,8 @@ module.exports = function() {
     check("t3 alone lists the same as t3 and a space", titles(at("t3")) === titles(at("t3 ")) && at("t3")[0].title === "Pick a database now")
     check("opening the app leads the actions", has(at("t3").filter(r => r.group === "Actions")[0]) && at("t3").filter(has).length === 1)
     check("\"t3 code\" and \"t3 open\" put it first", has(at("t3 code")[0]) && has(at("t3 open")[0]) && !at("t3 footer").some(has))
+    check("T3 Code goes by its name, not a chat bubble or the app's icon", run("t3", { threads: null })[0].icon === "T3" && at("t3 code")[0].icon === "T3" && !at("t3 code")[0].image
+      && at("?").find(r => r.title === "T3 Code").icon === "T3" && Engine.mode("t3", config, { t3: { installed: true } }).icon === "")
     check("no desktop app, no row", !run("t3").some(has))
     check("other words starting with t3 are left alone", !run("t3x").some(r => r.run && r.run.kind === "t3")) }
 
