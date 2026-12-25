@@ -21,9 +21,9 @@ var provider = {
     { title: "Kill a process", keywords: "kill quit process processes force end task manager", text: "Stop an app, or every process it started", complete: "kill " }
   ],
   help: [
-    { id: "kill", title: "Kill a process", about: "Quit an app, or every process it started. Type its name after kill",
-      examples: [{ q: "kill ", note: "Your processes, busiest first" },
-                 { q: "kill -9 ", note: "Force quit, for an app that hangs" }] }
+    { id: "kill", title: "Kill a process", keywords: "quit force end stop task manager", about: "Quit an app, or every process it started. Type its name after kill",
+      examples: [{ q: "kill ", title: "Your processes", note: "Busiest first" },
+                 { q: "kill -9 ", title: "Force quit", note: "For an app that hangs" }] }
   ],
   match: function(query, ctx) {
     var m = query.match(/^\s*kill(?:\s+(-9|-KILL|--force))?(?:\s+(.*))?$/i)

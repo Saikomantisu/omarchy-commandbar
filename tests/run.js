@@ -234,9 +234,9 @@ expect("g foo bar", "Search Google: foo bar")
     && u.every(r => r.actionLabel === "Try it" && r.helpTopic === "units")
   console.log((ok ? "ok  " : "FAIL") + "  \"?units\" → " + sub.slice(0, 2).join(" | ")); if (!ok) fails++ }
 { const k = q("?kill"), e = q("?emoji"), c = q("?currency"), kw = q("?keywords")
-  const ok = k[0].subtitle === "Your processes, busiest first" && !k[0].select && k[0].complete === "kill "
+  const ok = k[0].subtitle === "Your processes. Busiest first" && !k[0].select && k[0].complete === "kill "
     && /^→ 🔥 fire/.test(e[1].subtitle) && /^→ .*EUR$/.test(c[0].subtitle)
-    && kw[0].title === "g" && kw[0].subtitle === "Search Google. Opens google.com" && kw[4].subtitle === "Lock screen. Runs omarchy-system-lock"
+    && kw[0].title === "g …" && kw[0].complete === "g " && kw[4].title === "lock" && kw[0].subtitle === "Search Google. Opens google.com" && kw[4].subtitle === "Lock screen. Runs omarchy-system-lock"
   console.log((ok ? "ok  " : "FAIL") + "  notes for prefixes, live answers otherwise → " + [k[0].subtitle, e[1].subtitle, c[0].subtitle, kw[0].subtitle].join(" | ")); if (!ok) fails++ }
 { const before = requested, asked = []
   const svc = { rates, zones, now, emojis, processes, apps, windows: [], launches, requestProcesses: () => requested++, requestRates: () => asked.push(1) }
@@ -246,6 +246,30 @@ expect("g foo bar", "Search Google: foo bar")
 { const m = q("?in"), none = q("?zzqx")
   const ok = m.some(r => r.helpTopic === "time") && m.some(r => r.helpTopic === "units") && none.length === 1 && /^No help matches/.test(none[0].title)
   console.log((ok ? "ok  " : "FAIL") + "  help search spans topics; misses say so"); if (!ok) fails++ }
+// the two help panes: which topic is selected, whose examples show, and searching topics
+{ const panes = (text, at, svc) => Engine.helpPanes(text, at, config, Object.assign({ rates, zones, now, emojis, processes, apps, windows: [], launches }, svc))
+  const check = (name, ok) => { console.log((ok ? "ok  " : "FAIL") + "  help panes: " + name); if (!ok) fails++ }
+  const all = q("?"), list = panes("", 5), open = panes("units", 2), found = panes("in", 0), none = panes("zzqx", 0)
+  check("the left lists the same topics as \"?\"", list.topics.map(r => r.complete).join() === all.map(r => r.complete).join())
+  check("the selected topic's examples show, with live answers", !list.info.inTopic && list.info.index === 5 && list.info.title === "Units" && !!list.info.about && list.info.examples[0].subtitle === "→ 3.1069 mi")
+  check("an open topic stays selected whichever example you're on", open.info.inTopic && open.info.index === 5 && open.topics.length === all.length)
+  check("an open topic's rows are its examples", Engine.run("?units", config, { helpPanes: true }).map(r => r.complete).join() === open.info.examples.map(r => r.complete).join())
+  const rows = Engine.run("?in", config, { helpPanes: true })
+  check("a search lists topics, the same on the left as Enter acts on", rows.length > 1 && rows.length < all.length && rows.every(r => r.topic) && rows.map(r => r.topic).join() === found.topics.map(r => r.topic).join())
+  const ids = t => panes(t, 0).topics.map(r => r.topic)
+  check("a search puts a topic's name first, then its other names → " + ids("ti")[0] + ", " + ids("money") + ", " + ids("convert"),
+    ids("ti")[0] === "time" && ids("ti").includes("windows") && ids("money").join() === "currency" && ids("copy")[0] === "clipboard" && ["units", "currency", "time"].every(t => ids("convert").includes(t)))
+  check("a search keeps count of all topics", found.total === all.length && none.total === all.length)
+  check("every topic has other names", Engine.helpTopics(config, {}).every(t => t.keywords))
+  check("file examples say what they find, not an app's name", panes("files", 0).info.examples.every(r => !/^→/.test(r.subtitle)))
+  const examples = Engine.helpTopics(config, { agent: "claude" }).map(t => [t.title, t.examples])
+  check("every example says what you get" + examples.map(([t, e]) => e.filter(x => !x.title).map(x => " → " + t + ": " + x.q).join("")).join(""), examples.every(([t, e]) => e.every(x => x.title)))
+  check("an example has its name, its answer, and what to type", (e => e.name === "Convert a distance" && e.detail === "3.1069 mi" && e.title === "5 km to mi")(list.info.examples[0]))
+  check("a selection past the end stays on a topic", panes("in", 99).info.index === found.topics.length - 1)
+  check("no match has no topic, and says so", none.topics.length === 0 && none.info === null && /^No help matches/.test(Engine.run("?zzqx", config, { helpPanes: true })[0].title))
+  let asked = 0; const ask = () => asked++
+  for (let i = 0; i < all.length; i++) panes("", i, { requestProcesses: ask, requestRates: ask, requestFiles: ask, requestFolder: ask, requestUuid: ask })
+  check("moving through topics fetches nothing", asked === 0) }
 { const m = x => (Engine.mode(x, config) || {}).label
   const ok = m("?") === "Help" && m("?units") === "Help · Units" && m("?mon") === "Help"
   console.log((ok ? "ok  " : "FAIL") + "  help chip → " + [m("?"), m("?units")].join(" | ")); if (!ok) fails++ }

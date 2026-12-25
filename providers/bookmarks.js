@@ -115,8 +115,8 @@ var provider = {
   name: "Bookmarks",
   icon: "󰃀",
   help: [
-    { id: "bookmarks", title: "Open a bookmark", about: "Type b and part of a bookmark's name or address. Letters can be spread out: gh iss finds GitHub Issues",
-      examples: [{ q: "b ", note: "All your browser's bookmarks" }] }
+    { id: "bookmarks", title: "Open a bookmark", keywords: "browser favorites website", about: "Type b and part of a bookmark's name or address. Letters can be spread out: gh iss finds GitHub Issues",
+      examples: [{ q: "b ", title: "All your bookmarks", note: "From your default browser" }] }
   ],
   match: function(query, ctx) {
     if (ctx.filesOn && Files.isPath(query)) return []

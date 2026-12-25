@@ -147,14 +147,14 @@ var provider = {
     { title: "Browse files", keywords: "file files folder browse path home directory", text: "Type ~/ and go folder by folder with Tab", complete: "~/" }
   ],
   help: [
-    { id: "files", title: "Files", about: "A dot and a name searches your home folder; ~/ browses it folder by folder",
-      examples: [{ q: ".", note: "Search by name" },
-                 { q: ".pdf", hint: "Files and folders with pdf in the name" },
-                 { q: ". screenshot png", hint: "Every word has to be in the name" },
-                 { q: "f notes", hint: "f and a space works too" },
-                 { q: "~/", note: "Browse your home folder. Tab goes into a folder" },
-                 { q: "~/Downloads/", note: "What's in Downloads, folders first" },
-                 { q: "/etc/", note: "Any folder, from the top" }] }
+    { id: "files", title: "Files", keywords: "find document folder path directory home", about: "A dot and a name searches your home folder; ~/ browses it folder by folder",
+      examples: [{ q: ".", title: "Search by name", note: "Looks through your home folder" },
+                 { q: ".pdf", title: "Files with pdf in the name", note: "Folders too" },
+                 { q: ". screenshot png", title: "Match several words", note: "Every word has to be in the name" },
+                 { q: "f notes", title: "Search without the dot", note: "f and a space works too" },
+                 { q: "~/", title: "Browse your home folder", note: "Tab goes into a folder" },
+                 { q: "~/Downloads/", title: "Look inside a folder", note: "What's in Downloads, folders first" },
+                 { q: "/etc/", title: "Browse any folder", note: "From the top of the disk" }] }
   ],
   match: function(query, ctx) {
     var path = ctx.home ? pathOf(query, ctx.home) : null

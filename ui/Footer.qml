@@ -10,6 +10,16 @@ Item {
   readonly property var row: bar.selectedRow
   readonly property bool canComplete: bar.canComplete(row)
 
+  readonly property bool canGoBack: bar.inHelpTopic || !!bar.helpReturn
+
+  // The row's group, or in the help panes, the side the arrow keys are on.
+  function about(row) {
+    if (!row) return ""
+    if (!row.help) return row.group || row.providerName || ""
+    if (!bar.helpPane || !bar.helpInfo) return "Help"
+    return bar.helpInfo.inTopic ? "↑↓ Examples" : "↑↓ Topics"
+  }
+
   function clipHints(clip) {
     var second = Clip.secondary(clip)
     var out = [{ label: "Kind", key: "Tab" }]
@@ -39,9 +49,9 @@ Item {
     Text {
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: footer.row ? (footer.row.help ? "Help" : (footer.row.group || footer.row.providerName || "")) : ""
+      text: footer.about(footer.row)
       color: footer.bar.foreground
-      opacity: 0.5
+      opacity: 0.65
       font.family: footer.bar.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -55,23 +65,23 @@ Item {
     spacing: Style.space(6)
 
     Text {
-      visible: footer.bar.inHelpTopic
+      visible: footer.canGoBack
       anchors.verticalCenter: parent.verticalCenter
       text: "Back"
       color: footer.bar.foreground
-      opacity: 0.55
+      opacity: 0.65
       font.family: footer.bar.fontFamily
       font.pixelSize: Style.font.caption
     }
-    Keycap { visible: footer.bar.inHelpTopic; label: "Esc"; anchors.verticalCenter: parent.verticalCenter; foreground: footer.bar.foreground; fontFamily: footer.bar.fontFamily; rounded: footer.bar.cornerRadius > 0 }
-    Item { visible: footer.bar.inHelpTopic; width: Style.space(8); height: 1 }
+    Keycap { visible: footer.canGoBack; label: "Esc"; anchors.verticalCenter: parent.verticalCenter; foreground: footer.bar.foreground; fontFamily: footer.bar.fontFamily; rounded: footer.bar.cornerRadius > 0 }
+    Item { visible: footer.canGoBack; width: Style.space(8); height: 1 }
 
     Text {
       visible: footer.canComplete
       anchors.verticalCenter: parent.verticalCenter
       text: "Fill in"
       color: footer.bar.foreground
-      opacity: 0.55
+      opacity: 0.65
       font.family: footer.bar.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -93,7 +103,7 @@ Item {
           textFormat: Text.PlainText
           text: hint.modelData.label
           color: footer.bar.foreground
-          opacity: 0.55
+          opacity: 0.65
           font.family: footer.bar.fontFamily
           font.pixelSize: Style.font.caption
         }

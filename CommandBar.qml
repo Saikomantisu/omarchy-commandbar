@@ -72,13 +72,33 @@ Item {
   readonly property bool clipMode: !!root.mode && root.mode.id === "clipboard"
   readonly property var selectedClip: root.clipMode && root.selectedRow ? root.selectedRow.clip : null
   property string clipFilter: "all"
-  readonly property int clipHeight: Math.min(Style.space(430), Math.round(panel.height * 0.55))
+  readonly property int paneHeight: Math.min(Style.space(430), Math.round(panel.height * 0.55))
   onClipModeChanged: if (!root.clipMode) root.clipFilter = "all"
   onSelectedClipChanged: clipboard.select(root.opened ? root.selectedClip : null)
+  // "?" does the same with topics and examples, unless the screen is too narrow
+  // for both; then it's one list, a topic at a time.
+  readonly property bool panesFit: panel.width - Style.gapsOut * 2 >= Style.space(720)
+  readonly property bool helpPane: !!root.mode && root.mode.id === "help" && root.panesFit
+  property var helpTopics: []
+  property var helpInfo: null
+  property int helpTotal: 0         // topics there are, before a search
+  // As tall as the clipboard's panes, in whole rows, whatever a search finds.
+  readonly property int helpHeight: Math.max(3, Math.min(root.helpTotal, Math.round(root.paneHeight / root.rowHeight))) * root.rowHeight
+  // The example you're trying: { text, from, index }. Until you edit or close,
+  // Esc goes back to it, at row `index` of the help query `from`.
+  property var helpReturn: null
+  onPanesFitChanged: root.refresh()
+  onSelectedIndexChanged: root.updateHelp()
   // Last pointer position in window coordinates. Rows only take the selection
   // on hover when this changes, so a list that grows or scrolls under a
   // resting pointer (the tall ? list) doesn't move the selection.
   property point lastPointer: Qt.point(-1, -1)
+  function pointerMoved(p) {
+    if (p.x === root.lastPointer.x && p.y === root.lastPointer.y) return false
+    var first = root.lastPointer.x < 0
+    root.lastPointer = Qt.point(p.x, p.y)
+    return !first
+  }
   function rowSize(row) {
     return (row.hero ? root.heroHeight : root.rowHeight) + (row.section ? root.sectionHeight : 0)
   }
@@ -88,7 +108,7 @@ Item {
       total += root.rowSize(root.rows[i])
     return Math.min(total, panel.height * 0.6)
   }
-  property int cardWidth: Math.min(Style.space(root.clipMode ? 880 : 640), panel.width - Style.gapsOut * 2)
+  property int cardWidth: Math.min(Style.space(root.clipMode || root.helpPane ? 880 : 640), panel.width - Style.gapsOut * 2)
 
   // Nothing is listed until there's a query, so an empty bar is just the input.
   readonly property var rows: results
@@ -124,12 +144,14 @@ Item {
   function close() {
     root.opened = false
     clipboard.forgetPreview()
+    root.helpReturn = null
     root.saveLastQuery()
   }
 
   function dismiss() {
     root.opened = false
     clipboard.forgetPreview()
+    root.helpReturn = null
     root.saveLastQuery()
     if (root.shell && typeof root.shell.hide === "function")
       root.shell.hide((root.manifest && root.manifest.id) || "io.github.saikomantisu.commandbar")
@@ -150,8 +172,8 @@ Item {
 
   // ---------------------------------------------------------------- queries
 
-  function recompute() {
-    root.results = Engine.run(input.text, root.config, {
+  function engineServices() {
+    return {
       rates: rates.latest,
       ratesStatus: rates.status,
       zones: zones.offsets,
@@ -174,11 +196,27 @@ Item {
       requestFiles: files.request,
       requestFolder: files.browse,
       uuid: uuids.next,
-      requestUuid: uuids.request
-    })
+      requestUuid: uuids.request,
+      helpPanes: root.panesFit
+    }
+  }
+
+  function recompute() {
+    root.results = Engine.run(input.text, root.config, root.engineServices())
     root.mode = Engine.mode(input.text, root.config)
     if (root.selectedIndex >= root.rows.length) root.selectedIndex = Math.max(0, root.rows.length - 1)
     if (root.rows.length > 0) list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
+    root.updateHelp()
+  }
+
+  // Set only when they differ, so the panes keep their scroll position.
+  function updateHelp() {
+    var next = root.helpPane && root.opened
+      ? Engine.helpPanes(input.text.replace(/^\s*\?/, ""), root.selectedIndex, root.config, root.engineServices())
+      : { total: 0, topics: [], info: null }
+    root.helpTotal = next.total
+    if (JSON.stringify(next.topics) !== JSON.stringify(root.helpTopics)) root.helpTopics = next.topics
+    if (JSON.stringify(next.info) !== JSON.stringify(root.helpInfo)) root.helpInfo = next.info
   }
 
   // A service's data changed: show it if the bar is open.
@@ -211,6 +249,7 @@ Item {
   function complete(row) {
     var text = row.complete
     if (!text) return false
+    if (row.helpTopic) root.helpReturn = root.whereInHelp(row)   // before the text changes
     input.text = text
     // Example-style commands ("12*8 + 15%") come in selected, so the answer
     // shows right away and typing replaces it; mode prefixes (":", "kill ")
@@ -219,6 +258,21 @@ Item {
     else input.cursorPosition = text.length
     root.selectedIndex = 0
     return true
+  }
+
+  function whereInHelp(row) {
+    if (!root.helpPane || !root.helpInfo) return { text: row.complete, from: input.text, index: root.selectedIndex }
+    var at = root.helpInfo.examples.map(function(e) { return e.complete }).indexOf(row.complete)
+    return { text: row.complete, from: "?" + row.helpTopic, index: Math.max(0, at) }
+  }
+
+  function returnToHelp() {
+    var back = root.helpReturn
+    root.helpReturn = null
+    input.text = back.from
+    input.cursorPosition = input.text.length
+    root.selectedIndex = Math.max(0, Math.min(back.index, root.rows.length - 1))
+    if (root.rows.length > 0) list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
   }
 
   function activate(index) {
@@ -290,6 +344,7 @@ Item {
   // What Enter does to a row, for the footer: "Open", "Switch", "Copy"…
   function actionLabel(row) {
     if (!row) return ""
+    if (row.topic && root.helpPane) return "Browse examples"
     if (row.actionLabel) return row.actionLabel
     var label = ""
     if (row.run) label = row.run.label || (row.run.kind === "open" ? "open" : "run")
@@ -304,12 +359,26 @@ Item {
   }
 
   // Inside a help topic ("?units") or a help search, Esc and Backspace go
-  // back to the list of topics instead of editing the text.
+  // back to the topics, on the one you were in, instead of editing the text.
   readonly property bool inHelpTopic: /^\s*\?\s*\S/.test(input.text)
   function helpBack() {
+    var row = root.selectedRow
+    root.toTopics(row ? row.helpTopic || row.topic : "")
+  }
+
+  function toTopics(id) {
     input.text = "?"
     input.cursorPosition = 1
-    root.selectedIndex = 0
+    var at = 0
+    for (var i = 0; i < root.rows.length; i++) if (id && root.rows[i].topic === id) at = i
+    root.selectedIndex = at
+    if (root.rows.length > 0) list.positionViewAtIndex(at, ListView.Contain)
+  }
+
+  // A click on a topic: select it, keeping a search that lists it.
+  function showTopic(id) {
+    for (var i = 0; i < root.rows.length; i++) if (root.rows[i].topic === id) { root.selectedIndex = i; return }
+    root.toTopics(id)
   }
 
   onConfigChanged: {
@@ -511,11 +580,12 @@ Item {
 
         Item {
           width: parent.width
-          height: root.clipMode ? root.clipHeight : root.listHeight
+          height: root.helpPane ? root.helpHeight : root.clipMode ? root.paneHeight : root.listHeight
           visible: root.rows.length > 0
 
           ListView {
             id: list
+            visible: !root.helpPane
             width: root.clipMode ? Math.round(parent.width * 0.4) : parent.width
             height: parent.height
             model: root.rows
@@ -527,6 +597,14 @@ Item {
               bar: root
               width: list.width
             }
+          }
+
+          HelpPanes {
+            bar: root
+            anchors.fill: parent
+            visible: root.helpPane
+            topics: root.helpTopics
+            info: root.helpInfo
           }
 
           ClipPreview {

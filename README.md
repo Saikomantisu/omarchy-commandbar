@@ -55,7 +55,7 @@ Then press **Super + Period** to open it. Everything it needs comes with Omarchy
 | Your AI agent | `ai why is my wifi slow` |
 | Keyword commands | `g …`, `yt …`, or your own |
 
-Type `?` in the bar for help and examples for every feature.
+Type `?` in the bar for help: topics on the left, and the selected one's examples beside them with live answers. Enter or → moves to the examples, Enter tries one, and Esc or ← goes back.
 
 ### Clipboard history
 

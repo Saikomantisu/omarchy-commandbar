@@ -39,8 +39,13 @@ var provider = {
     { title: "Search symbols", keywords: "symbol symbols unicode character arrow degree dash copyright", text: "Arrows, maths, currency signs, keyboard keys", complete: ":" }
   ],
   help: [
-    { id: "emoji", title: "Emoji and symbols", about: "A colon and a word. Enter types it into your app and copies it",
-      examples: [{ q: ":", note: "Start an emoji or symbol search" }, ":fire", "emoji party", ":arrow", ":degree", ":em dash"] }
+    { id: "emoji", title: "Emoji and symbols", keywords: "emoticon smiley character", about: "A colon and a word. Enter types it into your app and copies it",
+      examples: [{ q: ":", title: "Search emoji and symbols", note: "Type a word after the colon" },
+                 { q: ":fire", title: "Find an emoji" },
+                 { q: "emoji party", title: "Search without the colon" },
+                 { q: ":arrow", title: "Find an arrow" },
+                 { q: ":degree", title: "Find a symbol" },
+                 { q: ":em dash", title: "Find a dash" }] }
   ],
   match: function(query, ctx) {
     var m = query.match(/^\s*(?::|emoji\s+|emoji$)\s*(.*)$/i)
