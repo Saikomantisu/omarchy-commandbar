@@ -316,8 +316,11 @@ var provider = {
     { title: "Calculator", keywords: "calculate calc math maths sum arithmetic", text: "Sums, percentages, powers, sqrt, pi", complete: "12*8 + 15%", select: true }
   ],
   help: [
-    { id: "calc", title: "Calculator", about: "Sums, percentages, powers, sqrt and pi",
-      examples: ["12*8 + 15%", "sqrt(2) * pi", "15% of 200", "5!"] }
+    { id: "calc", title: "Calculator", keywords: "calculate math maths sum arithmetic", about: "Sums, percentages, powers, sqrt and pi",
+      examples: [{ q: "12*8 + 15%", title: "Add a percentage" },
+                 { q: "sqrt(2) * pi", title: "Use functions and pi" },
+                 { q: "15% of 200", title: "Take a percentage" },
+                 { q: "5!", title: "Work out a factorial" }] }
   ],
   match: function(query, ctx) {
     var text = query.replace(/=\s*$/, "")

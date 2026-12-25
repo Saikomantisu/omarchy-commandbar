@@ -41,10 +41,11 @@ var provider = {
       if (!cmd || !cmd.keyword || !(cmd.open || cmd.run)) continue
       var kw = String(cmd.keyword)
       var what = describe(build(cmd, "{q}"))
-      examples.push({ q: takesQuery(cmd) ? kw + " " : kw, note: (cmd.title || kw) + ". " + what.replace(/%7Bq%7D|'\{q\}'/g, "…") })
+      examples.push({ q: takesQuery(cmd) ? kw + " " : kw, title: cmd.title || kw, icon: cmd.icon || (cmd.open ? "󰖟" : "󰘳"),
+                      note: what.replace(/%7Bq%7D|'\{q\}'/g, "…") })
     }
     if (examples.length === 0) return []
-    return [{ id: "keywords", title: "Keywords", icon: "󰌌", about: "Your shortcuts, set in commandbar.json", examples: examples }]
+    return [{ id: "keywords", title: "Keywords", keywords: "shortcuts commands web search", icon: "󰌌", about: "Your shortcuts, set in commandbar.json", examples: examples }]
   },
   // Searchable by keyword and title: "goo" finds Search Google, "lo" finds Lock screen.
   commands: function(ctx) {

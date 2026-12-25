@@ -61,8 +61,10 @@ var provider = {
   name: "Apps",
   icon: "󰀻",
   help: [
-    { id: "apps", title: "Open an app", about: "Type part of an app's name, or what it does. Add an action after the name, like new window",
-      examples: ["browser", "term", "files"] }
+    { id: "apps", title: "Open an app", keywords: "launch start run program application", about: "Type part of an app's name, or what it does. Add an action after the name, like new window",
+      examples: [{ q: "browser", title: "Open your browser" },
+                 { q: "term", title: "Open your terminal" },
+                 { q: "files", title: "Open your file manager" }] }
   ],
   match: function(query, ctx) {
     if (/^\s*w\s/i.test(query)) return []   // "w …" is the windows-only mode

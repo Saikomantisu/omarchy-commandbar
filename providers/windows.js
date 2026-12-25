@@ -66,9 +66,9 @@ var provider = {
     { title: "Switch window", keywords: "window windows switch focus open alt tab", text: "Go to an open window", complete: "w " }
   ],
   help: [
-    { id: "windows", title: "Switch window", about: "Type an app or a window title. w and a space lists them all",
-      examples: [{ q: "w ", note: "Every other open window, most recent first" },
-                 { q: "w term", hint: "Only your terminal windows" }] }
+    { id: "windows", title: "Switch window", keywords: "focus alt tab workspace", about: "Type an app or a window title. w and a space lists them all",
+      examples: [{ q: "w ", title: "Your other windows", note: "Most recent first" },
+                 { q: "w term", title: "Windows matching a word", hint: "Only your terminal windows" }] }
   ],
   match: function(query, ctx) {
     if (ctx.filesOn && Files.isPath(query)) return []   // a path being browsed

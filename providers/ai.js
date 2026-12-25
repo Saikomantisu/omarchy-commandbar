@@ -71,11 +71,11 @@ var provider = {
     var s = settingsOf(ctx), agent = cleanAgent(ctx.agent)
     var name = agent ? agentName(agent) : "your default agent"
     return [{
-      id: "ai", title: "Ask your agent", icon: "󰚩",
+      id: "ai", title: "Ask your agent", keywords: "claude codex chat chatgpt prompt", icon: "󰚩",
       about: "Opens " + name + " in a terminal with your prompt" + (s.chats.length ? ", or a chat website with Alt+2 and on" : ""),
       examples: [
-        { q: s.keyword + " ", note: agent ? "Type a prompt after \"" + s.keyword + " \"" : "Choose an agent first with: omarchy default agent <name>" },
-        { q: s.keyword + " explain what a .desktop file is", note: "Opens " + name + " with that prompt. It runs commands without asking" }
+        { q: s.keyword + " ", title: agent ? "Ask " + name : "Ask your agent", note: agent ? "Type a prompt after \"" + s.keyword + " \"" : "Choose an agent first with: omarchy default agent <name>" },
+        { q: s.keyword + " explain .desktop files", title: "Ask a question straight away", note: "Runs commands without asking" }
       ]
     }]
   },

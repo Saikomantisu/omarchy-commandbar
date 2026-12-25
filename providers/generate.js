@@ -230,8 +230,13 @@ var provider = {
     { title: "URL encode or decode", keywords: "url encode decode percent escape", text: "Type urlencode or urldecode and the text", complete: "urlencode " }
   ],
   help: [
-    { id: "generate", title: "Generate and encode", about: "UUIDs, hashes, base64 and URL encoding, worked out offline",
-      examples: [{ q: "uuid", note: "A new random UUID every time" }, "sha256 hello", "md5 hello", "base64 hello", "base64 aGVsbG8=", "urlencode a b&c"] }
+    { id: "generate", title: "Generate and encode", keywords: "guid random hash checksum decode", about: "UUIDs, hashes, base64 and URL encoding, worked out offline",
+      examples: [{ q: "uuid", title: "Make a random UUID", note: "A new one every time" },
+                 { q: "sha256 hello", title: "SHA-256 hash of some text" },
+                 { q: "md5 hello", title: "MD5 hash of some text" },
+                 { q: "base64 hello", title: "Turn text into Base64" },
+                 { q: "base64 aGVsbG8=", title: "Turn Base64 back into text" },
+                 { q: "urlencode a b&c", title: "Make text safe for a URL" }] }
   ],
   match: function(query, ctx) {
     if (query !== held.query) held = { query: query, id: "" }

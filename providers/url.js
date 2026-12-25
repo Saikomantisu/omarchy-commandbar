@@ -44,9 +44,9 @@ var provider = {
   name: "Web address",
   icon: "󰖟",
   help: [
-    { id: "url", title: "Web address", about: "Type an address and Enter opens it in your browser",
-      examples: [{ q: "example.com", note: "Opens https://example.com" },
-                 { q: "localhost:3000", note: "Opens http://localhost:3000" }] }
+    { id: "url", title: "Web address", keywords: "website site link browser open", about: "Type an address and Enter opens it in your browser",
+      examples: [{ q: "example.com", title: "Open a website", note: "Opens https://example.com" },
+                 { q: "localhost:3000", title: "Open a local server", note: "Opens http://localhost:3000" }] }
   ],
   match: function(query) {
     var url = address(query)
