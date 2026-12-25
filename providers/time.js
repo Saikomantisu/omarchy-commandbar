@@ -316,10 +316,14 @@ var provider = {
     { title: "Date calculator", keywords: "date dates days until since countdown calendar weekday", text: "Days until a date, or between two", complete: "days until dec 25", select: true }
   ],
   help: [
-    { id: "time", title: "Time zones", about: "The time anywhere, or a time converted between zones",
-      examples: ["time", "time in tokyo", "3pm to new york"] },
-    { id: "dates", title: "Dates", icon: "󰃭", about: "Days until a date, days between two, and weekdays",
-      examples: ["days until dec 25", "today + 45 days", "next friday"] }
+    { id: "time", title: "Time zones", keywords: "timezone clock convert meeting", about: "The time anywhere, or a time converted between zones",
+      examples: [{ q: "time", title: "World clock" },
+                 { q: "time in tokyo", title: "Time in a city" },
+                 { q: "3pm to new york", title: "Convert a time" }] },
+    { id: "dates", title: "Dates", keywords: "calendar countdown day until since", icon: "󰃭", about: "Days until a date, days between two, and weekdays",
+      examples: [{ q: "days until dec 25", title: "Count down to a date" },
+                 { q: "today + 45 days", title: "Add days to a date" },
+                 { q: "next friday", title: "Find a weekday" }] }
   ],
   match: function(query, ctx) {
     var q = query.trim().toLowerCase().replace(/\s+/g, " ")

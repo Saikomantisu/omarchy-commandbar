@@ -9,6 +9,7 @@ Rectangle {
   property color foreground: Commons.Color.foreground
   property string fontFamily: Style.font.family
   property bool rounded: true
+  property int fontSize: Style.font.caption
   implicitWidth: Math.max(implicitHeight, capText.implicitWidth + Style.space(10))
   implicitHeight: capText.implicitHeight + Style.space(4)
   radius: rounded ? Style.space(4) : 0
@@ -24,6 +25,8 @@ Rectangle {
     color: cap.foreground
     opacity: 0.8
     font.family: cap.fontFamily
-    font.pixelSize: Style.font.caption
+    font.pixelSize: cap.fontSize
+    elide: Text.ElideRight
+    width: Math.min(implicitWidth, cap.width - Style.space(10))
   }
 }

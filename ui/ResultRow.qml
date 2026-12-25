@@ -107,7 +107,7 @@ Item {
           textFormat: Text.PlainText
           text: rowItem.modelData.subtitle || ""
           color: rowItem.selected ? rowItem.bar.selectedText : rowItem.bar.foreground
-          opacity: rowItem.selected ? 0.7 : 0.5
+          opacity: rowItem.selected ? 0.9 : 0.65
           font.family: rowItem.bar.fontFamily
           font.pixelSize: Style.font.bodySmall
           elide: Text.ElideRight
@@ -147,12 +147,7 @@ Item {
       // resting cursor (the card growing, the list re-rendering)
       // report positions too, but the window position stays put.
       onPositionChanged: function(mouse) {
-        var bar = rowItem.bar
-        var p = mapToItem(null, mouse.x, mouse.y)
-        if (p.x === bar.lastPointer.x && p.y === bar.lastPointer.y) return
-        var first = bar.lastPointer.x < 0
-        bar.lastPointer = Qt.point(p.x, p.y)
-        if (!first) bar.selectedIndex = rowItem.index
+        if (rowItem.bar.pointerMoved(mapToItem(null, mouse.x, mouse.y))) rowItem.bar.selectedIndex = rowItem.index
       }
       onClicked: {
         rowItem.bar.selectedIndex = rowItem.index

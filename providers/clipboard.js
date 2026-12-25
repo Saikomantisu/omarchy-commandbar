@@ -51,8 +51,9 @@ var provider = {
     { title: "Clipboard history", keywords: "clipboard clip clips paste pasted copy copied history pins pinned", text: "Search and paste what you copied", complete: "v " }
   ],
   help: [
-    { id: "clipboard", title: "Clipboard history", about: "v and a few words. Enter pastes into your app, Tab picks links, colours, code, files or images",
-      examples: [{ q: "v ", note: "Everything you copied, pins first" }, { q: "v github", note: "Only clips with all these words, in any order" }] }
+    { id: "clipboard", title: "Clipboard history", keywords: "copy copied paste pins", about: "v and a few words. Enter pastes into your app, Tab picks links, colours, code, files or images",
+      examples: [{ q: "v ", title: "Everything you copied", note: "Pins first" },
+                 { q: "v github", title: "Search what you copied", note: "Only clips with all these words, in any order" }] }
   ],
   match: function(query, ctx) {
     if (MODE.test(query) && !isMode(query, ctx.keywords)) return []   // your own "v" command

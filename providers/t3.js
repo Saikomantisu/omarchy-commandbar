@@ -255,11 +255,11 @@ var provider = {
   },
   help: function(ctx) {
     if (!isMode("t3 ", ctx.keywords, ctx.t3)) return []
-    return [{ id: "t3", title: "T3 Code", about: "Jump to a thread, start one, or check your limits",
-              examples: [{ q: "t3", note: "Your threads, the ones waiting on you first" },
-                         { q: "t3 new ", note: "Opens your prompt as a draft. Nothing runs until you send it" },
-                         { q: "t3 pr", note: "Open pull requests from your threads" },
-                         { q: "t3 usage", note: "What's left of your limits, and when they reset" }] }]
+    return [{ id: "t3", title: "T3 Code", keywords: "agent threads sessions usage", about: "Jump to a thread, start one, or check your limits",
+              examples: [{ q: "t3", title: "Your threads", note: "The ones waiting on you first" },
+                         { q: "t3 new ", title: "New thread", icon: "󰐕", note: "Opens as a draft. Nothing runs until you send it" },
+                         { q: "t3 pr", title: "Pull requests", icon: "󰓂", note: "Open ones from your threads" },
+                         { q: "t3 usage", title: "Usage limits", icon: "󰓅", note: "What's left, and when it resets" }] }]
   },
   match: function(query, ctx) {
     if (!isMode(query, ctx.keywords, ctx.t3)) return []

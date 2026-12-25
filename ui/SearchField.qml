@@ -79,6 +79,7 @@ Item {
     clip: true
     focus: true
     onTextChanged: {
+      if (field.bar.helpReturn && field.bar.helpReturn.text !== text) field.bar.helpReturn = null
       field.bar.selectedIndex = 0
       field.bar.recompute()
     }
@@ -112,7 +113,8 @@ Item {
       } else if (bar.clipMode && field.clipKey(event)) {
         event.accepted = true
       } else if (event.key === Qt.Key_Escape) {
-        if (bar.inHelpTopic) bar.helpBack()
+        if (bar.helpReturn) bar.returnToHelp()
+        else if (bar.inHelpTopic) bar.helpBack()
         else if (textInput.text) textInput.text = ""
         else bar.dismiss()
         event.accepted = true
@@ -121,9 +123,18 @@ Item {
       } else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && event.modifiers & Qt.ControlModifier)) {
         bar.move(-1); event.accepted = true
       } else if (event.key === Qt.Key_Backspace && bar.inHelpTopic && !textInput.selectedText
-                 && /^\s*\?[a-z]+$/.test(textInput.text) && bar.showingHelp && !!bar.rows[0].helpTopic
+                 && /^\s*\?[a-z0-9]+$/.test(textInput.text) && bar.showingHelp && !!bar.rows[0].helpTopic
                  && textInput.cursorPosition === textInput.text.length) {
         bar.helpBack(); event.accepted = true
+      } else if (event.key === Qt.Key_Left && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier))
+                 && (!!bar.helpReturn || (bar.helpPane && !!bar.helpInfo && bar.helpInfo.inTopic))) {
+        if (bar.helpReturn) bar.returnToHelp()   // back, as Esc does; in a help search it still moves the cursor
+        else bar.helpBack()
+        event.accepted = true
+      } else if (event.key === Qt.Key_Right && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier))
+                 && bar.helpPane && !!bar.selectedRow && !!bar.selectedRow.topic
+                 && !textInput.selectedText && textInput.cursorPosition === textInput.text.length) {
+        bar.activate(bar.selectedIndex); event.accepted = true   // into the examples, on the right
       } else if (event.key === Qt.Key_Tab) {
         var row = bar.rows[bar.selectedIndex]
         if (row) bar.complete(row)

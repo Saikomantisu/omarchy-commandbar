@@ -105,8 +105,10 @@ var provider = {
     return [{ title: "Convert currency", keywords: "currency exchange rate rates money forex fx", text: "Daily rates, saved for offline use", complete: example, select: true }]
   },
   help: [
-    { id: "currency", title: "Currency", about: "Daily exchange rates, saved for offline use",
-      examples: ["100 usd to eur", "$50", "50 eur"] }
+    { id: "currency", title: "Currency", keywords: "convert money exchange rate forex", about: "Daily exchange rates, saved for offline use",
+      examples: [{ q: "100 usd to eur", title: "Convert between two currencies" },
+                 { q: "$50", title: "Start from a symbol" },
+                 { q: "50 eur", title: "Convert to your usual currencies" }] }
   ],
   match: function(query, ctx) {
     var settings = ctx.settings || {}

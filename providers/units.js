@@ -177,8 +177,12 @@ var provider = {
     { title: "Convert units", keywords: "unit units convert conversion length distance weight mass temperature volume speed area data", text: "km, lb, °F, cups, mph, GB and more", complete: "5 km to mi", select: true }
   ],
   help: [
-    { id: "units", title: "Units", about: "Length, weight, temperature, volume, speed, data and time",
-      examples: ["5 km to mi", "72f", "5 ft 11 in to cm", "2 cups in ml", "1 tb in gib"] }
+    { id: "units", title: "Units", keywords: "convert conversion length weight temperature volume speed", about: "Length, weight, temperature, volume, speed, data and time",
+      examples: [{ q: "5 km to mi", title: "Convert a distance" },
+                 { q: "72f", title: "Convert a temperature" },
+                 { q: "5 ft 11 in to cm", title: "Convert a height" },
+                 { q: "2 cups in ml", title: "Convert a volume" },
+                 { q: "1 tb in gib", title: "Convert a data size" }] }
   ],
   match: function(query, ctx) {
     var p = parse(query)

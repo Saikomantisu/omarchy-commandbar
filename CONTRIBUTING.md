@@ -37,8 +37,10 @@ var provider = {
   icon: "󰕒",
   // Found by name: typing "unit" shows this command.
   commands: [{ title: "Convert Units", keywords: "unit convert", text: "e.g. 5 km to mi", complete: "5 km to mi", select: true }],
-  // Shown in the "?" list.
-  help: [{ title: "Units", examples: ["5 km to mi", "30c to f"] }],
+  // Shown in the "?" list. `keywords` are other words a help search finds it by.
+  // An example says what you get (`title`) and what to type (`q`); its live answer shows under the title,
+  // or `note` instead.
+  help: [{ title: "Units", keywords: "convert length", examples: [{ q: "5 km to mi", title: "Convert a distance" }] }],
   // Return [] if the query isn't for this feature.
   match: function(query, ctx) {
     return [{ title: "3.11 mi", subtitle: "5 km → mi", score: 80, copy: "3.11" }]
