@@ -112,6 +112,7 @@ Item {
     bookmarks.refresh()   // new bookmarks, or a different default browser
     clipboard.refresh()   // reads the history again only if it has changed
     files.forget()   // files may have come and gone since
+    t3.refresh()
     agent.refresh()   // picked up when it changes, even after the shell started
     root.recompute()   // the kept query may be time-sensitive ("time", "3pm to tokyo")
     clipboard.select(root.selectedClip)
@@ -164,6 +165,7 @@ Item {
       browserName: bookmarks.browserName,
       launches: apps.launches,
       agent: agent.name,
+      t3: { installed: t3.installed, threads: t3.threads, limits: t3.limits },
       files: files.result,
       folder: files.folder,
       clipboard: clipboard.history,
@@ -173,10 +175,12 @@ Item {
       requestRates: rates.refresh,
       requestFiles: files.request,
       requestFolder: files.browse,
+      requestT3Threads: t3.requestThreads,
+      requestT3Limits: t3.requestLimits,
       uuid: uuids.next,
       requestUuid: uuids.request
     })
-    root.mode = Engine.mode(input.text, root.config)
+    root.mode = Engine.mode(input.text, root.config, { t3: { installed: t3.installed } })
     if (root.selectedIndex >= root.rows.length) root.selectedIndex = Math.max(0, root.rows.length - 1)
     if (root.rows.length > 0) list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
   }
@@ -195,6 +199,20 @@ Item {
     if (!clip) return
     for (var i = 0; i < root.rows.length; i++) {
       if (!root.rows[i].clip || root.rows[i].clip.key !== clip.key) continue
+      root.selectedIndex = i
+      list.positionViewAtIndex(i, ListView.Contain)
+      return
+    }
+  }
+
+  // T3 threads were read again: stay on the row you moved to, though others
+  // may have moved around it.
+  function refreshT3() {
+    var run = root.selectedIndex > 0 && root.selectedRow ? root.selectedRow.run : null
+    root.refresh()
+    if (!root.opened || !run) return
+    for (var i = 0; i < root.rows.length; i++) {
+      if (!root.rows[i].run || root.rows[i].run.target !== run.target) continue
       root.selectedIndex = i
       list.positionViewAtIndex(i, ListView.Contain)
       return
@@ -230,6 +248,7 @@ Item {
       if (row.run.kind === "app") apps.launch(row.run.target, row.run.action)
       else if (row.run.kind === "window") windows.switchTo(row.run.target)
       else if (row.run.kind === "open") Quickshell.execDetached(["xdg-open", row.run.target])
+      else if (row.run.kind === "t3") t3.open(row.run.target)
       else if (row.run.kind === "agent") Quickshell.execDetached([root.pluginDir + "/bin/commandbar-agent", row.run.target])
       else Quickshell.execDetached(["bash", "-c", row.run.target])
       return
@@ -335,6 +354,7 @@ Item {
     active: root.configsLoaded && Engine.providerOn(root.config, "clipboard")
     onUpdated: root.refreshClips()
   }
+  T3 { id: t3; helper: root.pluginDir + "/bin/commandbar-t3"; on: root.configsLoaded && Engine.providerOn(root.config, "t3"); onUpdated: root.refreshT3() }
   Files { id: files; onUpdated: root.refresh() }
   Uuids { id: uuids; onUpdated: root.refresh() }
 

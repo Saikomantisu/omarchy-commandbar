@@ -949,4 +949,6 @@ c.commit()`, prof + "/places.sqlite"])
   fs.rmSync(home, { recursive: true, force: true }) }
 if (process.env.CLIP_TIMINGS) require("fs").writeFileSync(process.env.CLIP_TIMINGS, JSON.stringify(CLIP_TIMINGS, null, 1))
 
+fails += require("./t3")()
+
 console.log(fails ? fails + " FAILED" : "all passed"); process.exit(fails ? 1 : 0)

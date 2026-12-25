@@ -1,0 +1,229 @@
+.pragma library
+.import "../lib/Clip.js" as Clip
+
+// T3 Code threads, for people who have its `t3` command. services/T3.qml
+// keeps ctx.t3: { installed, threads, limits }, loaded by bin/commandbar-t3.
+//
+//   t3 · t3 redesign     → threads, the ones waiting on you first, or by title
+//   t3 new fix the nav   → that prompt as a draft in the app; you send it
+//   t3 pr · t3 pr nav    → open pull requests
+//   t3 usage             → what's left of your subscription limits
+//
+// The projects to list come from "t3": { "projects": [] } in the config.
+// Titles are written by agents, so they are cleaned before they're shown.
+
+var LIMIT = 30
+var MAX_PROMPT = 8000      // T3 refuses longer prompt links
+var MODE = /^\s*t3\s(.*)$/i
+var ICON = "󰭹"
+var RUNNING = /^(queued|preparing|starting|running|waiting)$/
+
+var GROUPS = [
+  { name: "Needs you", icon: "󰋗", state: "Needs you" },
+  { name: "Running", icon: "󰐌", state: "Running" },
+  { name: "Failed", icon: "󰀨", state: "Failed" },
+  { name: "Recent", icon: "󰗠", state: "" },
+  { name: "Settled", icon: "󰄲", state: "Settled" }
+]
+
+var SUBCOMMANDS = [
+  { word: "new", title: "New thread…", text: "Type your prompt after \"t3 new \"", icon: "󰐕" },
+  { word: "pr", title: "Open pull requests", text: "From your threads", icon: "󰓂" },
+  { word: "usage", title: "Usage limits", text: "What's left, and when it resets", icon: "󰓅" }
+]
+
+// "t3 …" is this mode when T3 Code is there and none of your own keyword
+// commands is called "t3" (yours wins).
+function isMode(query, keywords, t3) {
+  return !!(t3 && t3.installed) && (keywords || []).indexOf("t3") === -1 && MODE.test(query)
+}
+
+function clean(text) { return Clip.oneLine(Clip.clean(text)) }
+
+function millis(text) {
+  var n = Date.parse(text)
+  return isNaN(n) ? 0 : n
+}
+
+function span(ms) {
+  var m = Math.floor(Math.max(0, ms) / 60000)
+  if (m < 60) return m + "m"
+  if (m < 1440) return Math.floor(m / 60) + "h" + (m % 60 && m < 600 ? " " + (m % 60) + "m" : "")
+  var d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
+  return d + "d" + (h && d < 10 ? " " + h + "h" : "")
+}
+
+function ago(text, now) {
+  var at = millis(text)
+  if (!at) return ""
+  return now - at < 60000 ? "just now" : span(now - at) + " ago"
+}
+
+// "https://app.t3.codes/threads/<env>/<id>" → the desktop app's own link, or
+// "" when it isn't one.
+function appLink(link) {
+  var m = String(link || "").match(/\/threads\/([0-9A-Za-z-]+)\/([0-9A-Za-z_-]+)$/)
+  return m ? "t3code://threads/" + m[1] + "/" + m[2] : ""
+}
+
+function groupOf(t) {
+  if (t.waiting) return 0
+  if (RUNNING.test(t.status)) return 1
+  if (t.settled || t.snoozed) return 4
+  return t.status === "failed" ? 2 : 3
+}
+
+// Every thread once, most pressing group first, newest first within it.
+function listed(projects) {
+  var out = [], seen = {}
+  for (var i = 0; i < projects.length; i++) {
+    var list = projects[i].threads || []
+    for (var j = 0; j < list.length; j++) {
+      var link = appLink(list[j].link)
+      if (!link || seen[link]) continue      // two paths can be one project
+      seen[link] = true
+      out.push({ t: list[j], link: link, project: clean(projects[i].name), title: clean(list[j].title) || "Untitled", group: groupOf(list[j]), at: millis(list[j].updatedAt) })
+    }
+  }
+  return out.sort(function(a, b) { return a.group - b.group || b.at - a.at })
+}
+
+// Every word appears somewhere in the title or the project's name.
+function matches(item, words) {
+  var hay = (item.title + " " + item.project).toLowerCase()
+  return words.every(function(w) { return hay.indexOf(w) !== -1 })
+}
+
+function joined(parts) { return parts.filter(function(p) { return !!p }).join(" · ") }
+
+function threadRows(items, now, score) {
+  return items.slice(0, LIMIT).map(function(item, n) {
+    var g = GROUPS[item.group]
+    return { title: item.title, subtitle: joined([g.state, item.project, ago(item.t.updatedAt, now)]), icon: g.icon, group: g.name,
+             score: score - n * 0.01, copy: "", actionLabel: "Open thread", run: { kind: "t3", target: item.link } }
+  })
+}
+
+function prRows(items, now) {
+  var out = [], seen = {}
+  for (var i = 0; i < items.length; i++) {
+    var prs = items[i].t.prs || []
+    for (var j = 0; j < prs.length; j++) {
+      var p = prs[j]
+      if (p.state !== "open" || !/^https:\/\/[^\s"'<>\\]+$/.test(p.url) || seen[p.url]) continue
+      seen[p.url] = true
+      out.push({ title: items[i].title, subtitle: joined([clean(p.repository) + " #" + clean(p.number), ago(items[i].t.updatedAt, now)]), icon: "󰓂",
+                 group: "Open pull requests", score: 97 - out.length * 0.01, copy: "", actionLabel: "Open pull request", run: { kind: "open", target: p.url } })
+    }
+  }
+  return out.slice(0, LIMIT)
+}
+
+function message(title, subtitle, score) {
+  return { title: title, subtitle: subtitle || "", icon: ICON, score: score || 40, copy: "", group: "T3 Code" }
+}
+
+function newRow(prompt) {
+  if (!prompt) return message("New thread…", "Type your prompt after \"t3 new \"", 98)
+  if (prompt.length > MAX_PROMPT) return message("That prompt is too long", "T3 Code takes up to 8,000 characters", 98)
+  return { title: "New thread: " + prompt, subtitle: "Opens a draft in T3 Code. Nothing runs until you send it", icon: "󰐕", group: "New thread",
+           score: 98, copy: "", actionLabel: "Open draft", run: { kind: "t3", target: "t3code://new?prompt=" + encodeURIComponent(prompt) } }
+}
+
+function usageRows(limits, now) {
+  if (!limits) return [message("Reading your limits…")]
+  var out = [], accounts = limits.accounts || []
+  for (var i = 0; i < accounts.length; i++) {
+    var windows = accounts[i].windows || [], name = clean(accounts[i].name)
+    for (var j = 0; j < windows.length; j++) {
+      var w = windows[j]
+      if (typeof w.remaining !== "number") continue
+      var reset = millis(w.resetsAt), checked = ago(accounts[i].checkedAt, now)
+      out.push({ title: clean(w.label) + ": " + Math.round(w.remaining) + "% left", icon: "󰓅", group: name || "Usage limits", score: 97 - out.length * 0.01,
+                 subtitle: joined([reset > now ? "Resets in " + span(reset - now) : (reset ? "Has reset since the last check" : ""), checked ? "Checked " + checked : ""]) })
+    }
+  }
+  if (out.length) return out
+  return [limits.error ? message("Can't read your limits", clean(limits.error)) : message("No usage limits to show", "None of your T3 Code accounts report any")]
+}
+
+function projectsOf(ctx) {
+  var list = ctx.settings && ctx.settings.projects
+  return (Array.isArray(list) ? list : []).filter(function(p) { return typeof p === "string" && p.trim() !== "" })
+}
+
+function setupRow() {
+  var example = "\"t3\": { \"projects\": [\"~/Code/my-app\"] }"
+  return { title: "Add your T3 Code projects", subtitle: "Put " + example + " in commandbar.json", icon: ICON, group: "T3 Code",
+           score: 60, copy: example, actionLabel: "Copy example" }
+}
+
+var provider = {
+  id: "t3",
+  name: "T3 Code",
+  icon: ICON,
+  commands: function(ctx) {
+    if (!isMode("t3 ", ctx.keywords, ctx.t3)) return []
+    // Titles don't start with "T3", which would rank them above the app itself.
+    return [
+      { title: "Search T3 Code threads", keywords: "t3 agent sessions", text: "Search your threads, waiting ones first", complete: "t3 " },
+      { title: "New T3 Code thread", keywords: "t3 new agent prompt draft", text: "Opens your prompt as a draft", complete: "t3 new " },
+      { title: "Show T3 Code usage limits", keywords: "t3 usage quota claude codex", text: "What's left, and when it resets", complete: "t3 usage" },
+      { title: "Open T3 Code pull requests", keywords: "t3 pr prs github", text: "Open ones from your threads", complete: "t3 pr" }
+    ]
+  },
+  help: function(ctx) {
+    if (!isMode("t3 ", ctx.keywords, ctx.t3)) return []
+    return [{ id: "t3", title: "T3 Code", about: "Jump to a thread, start one, or check your limits",
+              examples: [{ q: "t3 ", note: "Your threads, the ones waiting on you first" },
+                         { q: "t3 new ", note: "Opens your prompt as a draft. Nothing runs until you send it" },
+                         { q: "t3 pr", note: "Open pull requests from your threads" },
+                         { q: "t3 usage", note: "What's left of your limits, and when they reset" }] }]
+  },
+  match: function(query, ctx) {
+    // "t3" alone: the engine leaves out a command you've typed the prefix of,
+    // so the way in is offered here, below the app itself.
+    if (/^\s*t3$/i.test(query) && isMode("t3 ", ctx.keywords, ctx.t3))
+      return [{ title: "Search T3 Code threads", subtitle: "Search your threads, waiting ones first", icon: ICON, group: "Commands", score: 62.5, copy: "", complete: "t3 " }]
+    if (!isMode(query, ctx.keywords, ctx.t3)) return []
+    var rest = query.match(MODE)[1].trim()
+    var sub = rest.match(/^(new|pr|usage)(?:\s+(.*))?$/i)
+    var word = sub ? sub[1].toLowerCase() : "", after = sub && sub[2] ? sub[2] : ""
+    var now = ctx.now().getTime()
+
+    if (word === "usage" && !after) {
+      if (ctx.requestT3Limits) ctx.requestT3Limits()
+      return usageRows(ctx.t3.limits, now)
+    }
+
+    var projects = projectsOf(ctx)
+    if (projects.length && ctx.requestT3Threads) ctx.requestT3Threads(projects)
+    var loaded = ctx.t3.threads
+    var items = listed(loaded || [])
+    var words = (word === "pr" ? after : rest).toLowerCase().split(/\s+/).filter(function(w) { return !!w })
+    var hits = items.filter(function(item) { return matches(item, words) })
+
+    // Threads whose title happens to match stay under the draft.
+    if (word === "new") return [newRow(after)].concat(after ? threadRows(hits, now, 90) : [])
+
+    // "t3 us" offers "t3 usage", below any thread it matches.
+    var offers = word ? [] : SUBCOMMANDS.filter(function(s) { return s.word.indexOf(rest.toLowerCase()) === 0 }).map(function(s, n) {
+      return { title: s.title, subtitle: s.text, icon: s.icon, group: "Actions", score: 50 - n * 0.01, copy: "", complete: "t3 " + s.word + (s.word === "new" ? " " : "") }
+    })
+
+    if (!projects.length) return [setupRow()].concat(offers)
+    if (!loaded) return [message("Reading your threads…", "", 60)].concat(offers)
+
+    var rows = word === "pr" ? prRows(hits, now) : threadRows(hits, now, 97)
+    var found = rows.length
+    // One row per different problem, so T3 being closed is said once.
+    var problems = {}
+    loaded.forEach(function(p) { if (p.error) (problems[p.error] = problems[p.error] || []).push(clean(p.name)) })
+    var failed = Object.keys(problems)
+    for (var i = 0; i < failed.length; i++) rows.push(message(clean(failed[i]), problems[failed[i]].filter(function(n) { return !!n }).join(", "), 55 - i * 0.01))
+    // Nothing found, in the projects that could be read.
+    if (!found && loaded.some(function(p) { return !p.error }) && (!offers.length || !rest))
+      rows.push(message(word === "pr" ? (after ? "No open pull request matches \"" + after + "\"" : "No open pull requests") : (rest ? "No thread matches \"" + rest + "\"" : "No threads yet"), "", 60))
+    return rows.concat(offers)
+  }
+}
