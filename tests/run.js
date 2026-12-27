@@ -144,6 +144,9 @@ expect("netflix", "Netflix - Brave"); expect("images", "Images"); expect("nautil
 { const r = q("w "); const ok = r.map(x => x.run && x.run.target).join() === "0xb1,0xc1,0xb2,0xd1" && r[3].subtitle === "Ghostty · scratchpad"
   console.log((ok ? "ok  " : "FAIL") + "  \"w \" → every other window, most recent first → " + r.map(x => x.title).join(" | ")); if (!ok) fails++ }
 expect("w git", "GitHub - Brave"); expect("w zzz", /^No window/)
+expect("w gith", "GitHub - Brave"); expect("w github", "GitHub - Brave"); expect("github", "GitHub - Brave")
+expect("w hub", "GitHub - Brave"); expect("w git hub", "GitHub - Brave"); expect("brave github", "GitHub - Brave")
+expect("w github netflix", /^No window/)
 { const ok = q("firefox")[0].run.kind === "app" && q("firefox")[0].run.label === "open new" && !q("mozilla").some(r => r.run && r.run.kind === "window")
   console.log((ok ? "ok  " : "FAIL") + "  the window you're in isn't offered; its app says open new"); if (!ok) fails++ }
 { const all = ["w ", "evil", "w evil", "brave"].flatMap(x => q(x)).filter(r => r.run && r.run.kind === "window")

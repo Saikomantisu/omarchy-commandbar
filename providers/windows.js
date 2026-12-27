@@ -41,6 +41,13 @@ function describe(win, apps) {
   }
 }
 
+// Keep "github" alongside "git" and "hub" so typing past "git" still matches.
+function titleMatches(title, qw) {
+  var words = Apps.words(title)
+  if (/[a-z0-9][A-Z]/.test(title)) words = words.concat(Apps.words(title.toLowerCase()))
+  return Apps.prefixesAll(qw, words)
+}
+
 function where(win) {
   var ws = String(win.workspace || "")
   return ws.indexOf("special") === 0 ? "scratchpad" : "workspace " + ws
@@ -87,7 +94,7 @@ var provider = {
       var picked = []
       for (var i = 0; i < list.length; i++) {
         var d = describe(list[i], apps)
-        if (!q || Apps.rank(d.matchable, q, qw) > 0 || Apps.prefixesAll(qw, Apps.words(list[i].title))) picked.push({ w: list[i], d: d })
+        if (!q || Apps.rank(d.matchable, q, qw) > 0 || titleMatches(list[i].title, qw)) picked.push({ w: list[i], d: d })
       }
       picked.sort(function(a, b) { return a.w.focus - b.w.focus })
       if (picked.length === 0) return [{ title: q ? "No window matches \"" + q + "\"" : "No other windows open", subtitle: "Windows", score: 40, copy: "" }]
@@ -105,7 +112,7 @@ var provider = {
       // so Enter switches and "open new" is one arrow key down.
       if (r >= 72) score = 70 + r * 0.2 + 0.7
       // Named by its title ("netflix", "inventory"): below app-name prefixes.
-      else if (q.length >= 3 && Apps.prefixesAll(qw, Apps.words(win.title))) score = 84
+      else if (q.length >= 3 && titleMatches(win.title, qw)) score = 84
       if (score > 0) out.push(row(win, info, score - win.focus * 0.001))
     }
     out.sort(function(a, b) { return b.score - a.score })
