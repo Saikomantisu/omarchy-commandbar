@@ -113,6 +113,15 @@ expect("kill -9 node", "Force quit node"); expect("killer", null)
 expect("brave", "Brave"); expect("firefox", "Firefox"); expect("fire", "Firefox"); expect("files", "Files"); expect("nautilus", "Files")
 expect("term", "Alacritty"); expect("vsc", "Visual Studio Code"); expect("studio code", "Visual Studio Code"); expect("local", "LocalSend")
 expect("brave new window", "New Window"); expect("firefox priv", "New Private Window"); expect("zzzq", null)
+expect("brvae", "Brave"); expect("firefx", "Firefox"); expect("firefoxx", "Firefox"); expect("firwfox", "Firefox")
+expect("visual studio cdoe", "Visual Studio Code"); expect("loaclsend", "LocalSend")
+expect("brvxe", null); expect("brvae new", null); expect("browzer", null)
+{ const rows = q("brvae")
+  const ok = rows.length === 1 && rows[0].run.kind === "app" && rows[0].run.target === "brave-browser" && rows[0].run.action === undefined
+  console.log((ok ? "ok  " : "FAIL") + "  app typos offer only the launcher, without window actions"); if (!ok) fails++ }
+{ const search = text => Engine.run(text, config, { apps: apps.concat(app("brvae", "Brvae"), app("zoom", "Zoom"), app("hlep", "Hlep")) })
+  const ok = search("brvae").map(r => r.title).join() === "Brvae" && !search("zom").length && !search("help").some(r => r.title === "Hlep")
+  console.log((ok ? "ok  " : "FAIL") + "  short queries and existing results get no typo suggestions"); if (!ok) fails++ }
 { const rows = q("brave"); const ok = rows[0].run.kind === "app" && rows[0].run.target === "brave-browser" && rows[0].run.action === undefined
     && rows[1].title === "New Window" && rows[1].run.action === 0 && rows[2].title === "New Private Window" && rows[0].image === "brave-browser"
   console.log((ok ? "ok  " : "FAIL") + "  \"brave\" → app, then its window actions → " + rows.slice(0, 3).map(r => r.title).join(" | ")); if (!ok) fails++ }
