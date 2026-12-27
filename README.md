@@ -56,6 +56,8 @@ Then press **Super + Period** to open it. Everything it needs comes with Omarchy
 | [T3 Code](https://github.com/pingdotgg/t3code) threads | `t3` for the ones waiting on you, `t3 new fix the footer` (see below) |
 | Keyword commands | `g …`, `yt …`, or your own |
 
+If nothing matches, Command Bar checks for one typo in an app name. Try `brvae` for Brave or `firefx` for Firefox. Both the search and the app name need at least four characters.
+
 Type `?` in the bar for help: topics on the left, and the selected one's examples beside them with live answers. Enter or → moves to the examples, Enter tries one, and Esc or ← goes back.
 
 ### Clipboard history

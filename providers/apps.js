@@ -50,6 +50,19 @@ function rank(app, q, qw) {
   return 0
 }
 
+// At the first mismatch, skip one extra, missing or wrong letter, or undo
+// a swap of adjacent letters. The rest of the name must match exactly.
+function oneTypo(q, name) {
+  if (name.length < 4 || Math.abs(q.length - name.length) > 1) return false
+  var i = 0
+  while (i < q.length && q[i] === name[i]) i++
+  if (q.length > name.length) return q.slice(i + 1) === name.slice(i)
+  if (q.length < name.length) return q.slice(i) === name.slice(i + 1)
+  if (i === q.length) return false
+  return q.slice(i + 1) === name.slice(i + 1)
+    || (q[i] === name[i + 1] && q[i + 1] === name[i] && q.slice(i + 2) === name.slice(i + 2))
+}
+
 // A launch history nudge: never enough to beat a better match, only to order
 // equally good ones ("f" → the Firefox you use over Files).
 function habit(count) {
@@ -86,10 +99,14 @@ var provider = {
         || running[app.id.toLowerCase().split(".").pop()]
     }
 
+    // Only suggest corrections for app names in normal search. The engine
+    // drops fallback rows if any provider found an ordinary match.
+    var allowTypo = !ctx.inMode && q.length >= 4 && /^[a-z0-9 ]+$/.test(q)
     var hits = []
     for (var i = 0; i < apps.length; i++) {
       var r = rank(apps[i], q, qw)
-      if (r > 0) hits.push({ app: apps[i], r: r, h: habit(launches[apps[i].id] || 0) })
+      if (r > 0 || (allowTypo && oneTypo(q, apps[i].name.toLowerCase())))
+        hits.push({ app: apps[i], r: r, h: habit(launches[apps[i].id] || 0) })
     }
 
     // "brave new window": the app's name then one of its actions.
@@ -134,6 +151,7 @@ var provider = {
         title: hit.app.name,
         subtitle: hit.app.generic || hit.app.comment || "Application",
         image: hit.app.icon,
+        fallback: hit.r === 0,
         score: 70 + hit.r * 0.2 + hit.h * 0.2 - n * 0.01,
         copy: "",
         run: { kind: "app", target: hit.app.id, label: isRunning(hit.app) ? "open new" : "open" }
