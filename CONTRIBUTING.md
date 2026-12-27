@@ -83,6 +83,12 @@ node tests/run.js
 
 All tests must pass. `node tests/t3.js` runs only the T3 Code ones. Add tests for anything you add or fix. They run without the shell, using sample rates, time zones and processes.
 
+The tests need Omarchy's `emojis.json` and `fd`. Without an Omarchy machine, run them on a [tesser](https://tesser.sh) box:
+
+```sh
+tesser exec -- bash .agents/skills/tesser/test.sh
+```
+
 ## Rules
 
 The plugin is published through the Omarchy plugin marketplace, and its automated security check and review require these:

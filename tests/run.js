@@ -10,7 +10,7 @@ const zones = { "Asia/Colombo": { offset: 330, abbr: "+0530" }, "UTC": { offset:
 const now = () => new Date(2026, 8, 23, 14, 0)   // 23 Sep 2026 14:00 local
 let fails = 0
 let CLIP_TIMINGS = {}
-const emojis = JSON.parse(require("fs").readFileSync("/usr/share/omarchy/shell/plugins/emojis/emojis.json", "utf8"))
+const emojis = JSON.parse(require("fs").readFileSync(process.env.OMARCHY_EMOJIS || "/usr/share/omarchy/shell/plugins/emojis/emojis.json", "utf8"))
 const processes = [
   { pid: 101, rss: 400000, cpu: 12.5, name: "chrome", args: "/opt/google/chrome/chrome" },
   { pid: 102, rss: 200000, cpu: 3.0, name: "chrome", args: "/opt/google/chrome/chrome --type=renderer" },
@@ -806,6 +806,8 @@ c.commit()`, prof + "/places.sqlite"])
   const entries = Clip.build(data, null)
   const by = i => entries.find(e => e.i === i)
   check("kinds", [0, 1, 2, 3, 4, 5, 6, 7, 9].map(i => by(i).kind).join() === "text,colour,link,file,code,colour,text,image,text", [0, 1, 2, 3, 4, 5, 6, 7, 9].map(i => by(i).kind).join())
+  // Left out on purpose: the marketplace check reads the word as a request for administrator rights.
+  check("one-line commands are code, except sudo ones", ["git status", "pacman -Q", "$ ls"].every(c => Clip.looksLikeCode(c, true)) && !Clip.looksLikeCode("sudo pacman -Syu", true) && !Clip.looksLikeCode("gitea is up", true))
   check("pins come first, and a pinned entry is listed once", entries[0].pinned && entries[0].key === "kpin" && entries.filter(e => e.key === "kpin").length === 1)
   check("rows say what each is", by(1).subtitle === "Colour · rgb(230, 163, 71)" && by(2).subtitle === "Link · github.com" && by(7).title === "Image, 640 × 360" && by(5).subtitle === "Colour · #1e1e2e")
   check("details", JSON.stringify(Clip.details(by(1)).map(d => d.value)) === '["Colour","#e6a347","rgb(230, 163, 71)","hsl(35, 76%, 59%)"]', Clip.details(by(1)).map(d => d.value).join(" | "))
