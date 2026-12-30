@@ -40,7 +40,8 @@ Item {
   property alias input: search.input
 
   // Menu surface tokens, so themes that style the Omarchy menu style this too.
-  property color background: Commons.Color.menu.background
+  // "opaque" drops the theme's transparency, for reading over busy windows.
+  property color background: config.opaque === true ? Qt.alpha(Commons.Color.menu.background, 1) : Commons.Color.menu.background
   property color foreground: Commons.Color.menu.text
   property color border: Commons.Color.menu.border
   property var borderSpec: Border.surfaceSpec("menu", "border", border, Math.max(1, Style.space(2)))

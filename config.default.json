@@ -1,5 +1,6 @@
 {
   "hotkey": "SUPER + PERIOD",
+  "opaque": false,
   "providers": ["commands", "math", "currency", "time", "emoji", "files", "processes", "units", "windows", "apps", "bookmarks", "clipboard", "url", "generate", "ai", "t3"],
   "math": { "precision": 10 },
   "currency": { "home": "USD", "favorites": ["EUR", "GBP"] },

@@ -118,6 +118,8 @@ Put your settings in `~/.config/omarchy/extensions/commandbar.json`. They overri
 
 To keep bookmarks out of normal search and show them only after `b `, set `"bookmarks": { "inGlobalSearch": false }`. The same goes for clipboard history with `"clipboard": { "inGlobalSearch": false }`, or leave `"clipboard"` out of `"providers"` to turn it off.
 
+If your theme's menu is see-through and the bar is hard to read over other windows, set `"opaque": true` to give it a solid background.
+
 > [!WARNING]
 > `ai` starts your Omarchy agent with its auto-approve setting, so the agent runs commands without asking. The row says so before you press Enter.
 
